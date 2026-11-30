@@ -28,8 +28,11 @@ export function taskAccess(task) {
   return accessModes.includes(task?.access) ? task.access : executionPrefix.test(task?.text ?? '') ? 'workspace' : 'chat';
 }
 const hostTask = task => taskAccess(task) !== 'chat';
+// Workspace tasks from both managers share one folder and take turns. Full-access
+// tasks run in parallel across managers, each on its own; the owner accepted that.
+const sharedHostTask = task => taskAccess(task) === 'workspace';
 const interrupted = '辦公室服務已中斷，這次工作未確認完成。可以在討論串中重新交辦。';
-const stageLabels = { plan: '評估交辦', self: '親自處理', delegate: '執行分派任務', review: '審閱成果' };
+const stageLabels = { coordinate: '協商分工', plan: '評估交辦', self: '親自處理', delegate: '執行分派任務', review: '審閱成果' };
 const failures = {
   authentication: '模型登入需要更新', bad_output: '模型未提供可用的回覆',
   goose_failed: 'Goose 執行失敗', missing_goose: '找不到 Goose CLI', missing_adapter: '找不到模型轉接器',
@@ -40,6 +43,19 @@ const failures = {
 
 function fault(message, statusCode) {
   return Object.assign(new Error(message), { statusCode });
+}
+
+// Both managers of a full-access dual task agree on non-overlapping scopes first.
+function parseSplit(text) {
+  let value;
+  try { value = JSON.parse(text.replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i, '$1')); } catch { return null; }
+  const part = key => typeof value?.[key] === 'string' && value[key].trim() ? value[key].trim().slice(0, 1200) : null;
+  if (!part('claude') || !part('codex')) return null;
+  return { claude: part('claude'), codex: part('codex'), note: part('note') ?? '' };
+}
+
+function splitText(title, split) {
+  return `${title}：\n- Claude 組：${split.claude}\n- Codex 組：${split.codex}${split.note ? '\n\n' + split.note : ''}`;
 }
 
 function decodePlan(text, workers, canAnswer) {
@@ -101,6 +117,9 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
         startedAt TEXT NOT NULL, updatedAt TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS activities_task ON activities(taskId,id);
+      CREATE TABLE IF NOT EXISTS coordinations (
+        clientId TEXT PRIMARY KEY REFERENCES requests(clientId), split TEXT NOT NULL
+      );
     `);
     const columns = new Set(db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
     if (!columns.has('model')) db.exec('ALTER TABLE tasks ADD COLUMN model TEXT');
@@ -121,6 +140,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
   const drafts = new Map();
   const providerTail = new Map();
   let hostTail = Promise.resolve();
+  const discussions = new Map();
   let closing = false;
   let closed = false;
   let snapshotCache, durableSnapshot;
@@ -166,6 +186,28 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     onChange();
   }
 
+  const savedSplit = db.prepare('SELECT split FROM coordinations WHERE clientId=?');
+  const saveSplit = db.prepare('INSERT OR IGNORE INTO coordinations(clientId, split) VALUES (?, ?)');
+  const partnerTask = db.prepare('SELECT ' + taskColumns + ' FROM tasks WHERE clientId=? AND id!=?');
+  function discussion(clientId) {
+    if (!discussions.has(clientId)) discussions.set(clientId, { proposal: Promise.withResolvers(), final: Promise.withResolvers() });
+    return discussions.get(clientId);
+  }
+  function settled(clientId) {
+    const row = savedSplit.get(clientId);
+    return row ? JSON.parse(row.split) : undefined;
+  }
+  // Waits for the other manager, but never longer than the deadline or past cancellation.
+  function within(promise, signal, ms, fallback) {
+    return new Promise((resolve, reject) => {
+      const done = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); };
+      const abort = () => { done(); reject(signal.reason); };
+      const timer = setTimeout(() => { done(); resolve(fallback); }, ms);
+      signal.addEventListener('abort', abort, { once: true });
+      promise.then(value => { done(); resolve(value); });
+    });
+  }
+
   function withProvider(id, invoke) {
     const work = (providerTail.get(id) ?? Promise.resolve()).then(invoke);
     const settled = work.catch(() => {});
@@ -190,7 +232,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
         OR (? AND m.taskId=? AND m.author!='user')
         OR (? AND m.taskId!=? AND t.clientId=(SELECT clientId FROM tasks WHERE id=?) AND m.author!='user')
       ) ORDER BY m.id DESC LIMIT 30
-    `).all(task.threadId, task.id, Number(includeCurrent), task.id, Number(hostTask(task)), task.id, task.id);
+    `).all(task.threadId, task.id, Number(includeCurrent), task.id, Number(sharedHostTask(task)), task.id, task.id);
     let remaining = 14000;
     const result = [];
     // Include the original brief even after a long series of follow-ups, but never
@@ -228,6 +270,51 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     const request = command ? command[1] : task.text || (references.length
       ? '請閱讀本次引用的任務紀錄，並簡要說明內容。' : '請查看本次附件，並簡要說明內容。');
     const approvedKnowledge = new Map();
+    const clientId = byClient.get(task.id).clientId;
+    const other = manager.id === 'claude' ? 'codex' : 'claude';
+    let scope = null;
+    const scopeNote = split => split ? `你已和 ${byId.get(other).name} 協商分工。你這組負責：${split[manager.id]}。${byId.get(other).name} 組負責：${split[other]}。只處理自己這組的範圍，不要修改另一組負責的檔案、設定或服務；需要動到對方範圍時，在回覆中說明交給對方。` : null;
+    function say(author, text) {
+      logMessage.run(task.threadId, task.id, task.manager, author, text, new Date().toISOString());
+      invalidate();
+      onChange();
+    }
+    async function agreeOnSplit() {
+      const saved = settled(clientId);
+      if (saved !== undefined) return saved;
+      const partner = partnerTask.get(clientId, task.id);
+      if (!partner || taskAccess(partner) !== 'full') return null;
+      const talk = discussion(clientId);
+      const wait = timeoutMs * 2;
+      const brief = `你和 ${byId.get(other).name} 同時收到這份交辦，兩人都有完整存取權，會在同一台電腦上同時開工。開工前先談好分工，避免兩組同時修改同一批檔案、設定或服務，也避免重複做同一件事。`;
+      const format = '只輸出 {"claude":"Claude 組負責的具體範圍","codex":"Codex 組負責的具體範圍","note":"給對方的一句說明"}。寫清楚各組會讀或改哪些檔案、設定、服務，兩組範圍不可重疊。依兩組專長分配：Claude 組擅長研究、規劃與審閱，Codex 組擅長實作與測試。';
+      if (manager.id === 'claude') {
+        let proposal = null;
+        try {
+          proposal = parseSplit((await turn('coordinate', manager, [brief, '你先提出分工，交給 Codex 確認。', format].join('\n'))).reply);
+        } finally { talk.proposal.resolve(proposal); }
+        if (proposal) say(manager.id, splitText('分工提案', proposal));
+        const final = await within(talk.final.promise, signal, wait, proposal);
+        // If Codex never answered, Claude's proposal becomes the agreement for both.
+        if (final) saveSplit.run(clientId, JSON.stringify(final));
+        discussions.delete(clientId);
+        return settled(clientId) ?? final;
+      }
+      const proposal = await within(talk.proposal.promise, signal, wait, null);
+      let final = proposal;
+      try {
+        if (proposal) {
+          const answer = await turn('coordinate', manager, [brief,
+            `Claude 提出的分工如下。同意就照抄，有更好的切法就調整，你回覆的版本就是定案。\n${JSON.stringify(proposal)}`, format].join('\n'));
+          final = parseSplit(answer.reply) ?? proposal;
+          say(manager.id, splitText('確認分工', final));
+        }
+      } finally {
+        if (final) saveSplit.run(clientId, JSON.stringify(final));
+        talk.final.resolve(settled(clientId) ?? final);
+      }
+      return settled(clientId) ?? final;
+    }
     function turn(stage, actor, instructions, assignment, prerequisiteResults, onBegin) {
       return withProvider(actor.manager, () => runTurn(stage, actor, instructions, assignment, prerequisiteResults, onBegin));
     }
@@ -237,7 +324,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       const files = artifactDir ? join(artifactDir, task.id) : undefined;
       const execute = host && (stage === 'self' || stage === 'delegate');
       const draftKey = task.id + ':' + actor.id;
-      const maySuggest = stage !== 'plan' || /記住|整理成技能|remember|reusable skill/iu.test(request);
+      const maySuggest = !['plan', 'coordinate'].includes(stage) || /記住|整理成技能|remember|reusable skill/iu.test(request);
       const tools = new Map();
       const begin = (kind, label, detail = '') => {
         const now = new Date().toISOString();
@@ -256,7 +343,8 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
         const scopedKnowledge = knowledge.context(approvedKnowledge.get(actor.id), request + '\n' + (assignment ?? ''));
         const result = await runAgent({
           stage, id: actor.manager, actor: actor.id,
-          instructions: host ? instructions + ' 若另一位主管已先處理同一交辦，依紀錄驗證結果並接手剩餘事項，避免重複變更。' : instructions,
+          instructions: !host || stage === 'coordinate' ? instructions
+            : instructions + ' ' + (scope ?? '若另一位主管已先處理同一交辦，依紀錄驗證結果並接手剩餘事項，避免重複變更。'),
           request, assignment, workers, messages: context(task, stage !== 'delegate'), attachments, references, prerequisiteResults,
           knowledge: scopedKnowledge, maySuggest, threadId: task.threadId, taskId: task.id,
           model: actor.manager === manager.id ? task.model : undefined,
@@ -267,7 +355,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
           onProgress(event) {
             if (signal.aborted) return;
             if (event.type === 'text') {
-              if (!event.text || (stage === 'plan' && host) || /^\s*(?:```(?:json)?\s*)?\{/.test(event.text)) {
+              if (!event.text || ((stage === 'plan' || stage === 'coordinate') && host) || /^\s*(?:```(?:json)?\s*)?\{/.test(event.text)) {
                 if (drafts.delete(draftKey)) invalidate({ draftOnly: true });
               } else {
                 const startedAt = drafts.get(draftKey)?.startedAt ?? new Date().toISOString();
@@ -373,10 +461,12 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     }
     try {
       if (workflows.has(task.id)) {
+        scope = scopeNote(settled(clientId));
         await runWorkflow();
         return;
       }
       change(task, 'planning');
+      if (access === 'full') scope = scopeNote(await agreeOnSplit());
       const plan = await turn('plan', manager, [
         `你是 ${manager.name}，擔任${manager.role}。判斷自己回覆，或把工作分派給團隊。`,
         `團隊成員：${workers.map((w) => w.id + ' (' + w.role + ')').join('、')}。`,
@@ -431,7 +521,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       while (!closing) {
         const job = db.prepare('SELECT ' + taskColumns + " FROM tasks WHERE manager=? AND status='queued' ORDER BY rowid LIMIT 1").get(manager);
         if (!job) return;
-        if (hostTask(job)) {
+        if (sharedHostTask(job)) {
           // Both providers share GOOSE_WORK_DIR. A second host task must see the
           // result of the first before it begins making changes.
           const execution = hostTail.then(() => {

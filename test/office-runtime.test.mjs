@@ -134,6 +134,55 @@ test('both host requests run in series and the second can see work already compl
   assert.ok(work[1].messages.some((m) => m.text === 'performed by ' + work[0].id));
 });
 
+test('full-access dual managers agree on a split, then work in parallel within their scopes', async (t) => {
+  const artifactDir = mkdtempSync(join(tmpdir(),'goose-office-output-'));
+  const bothStarted = Promise.withResolvers();
+  let running = 0, peak = 0;
+  const { runtime, calls } = office(t, async ({stage,id,instructions}) => {
+    if (stage === 'coordinate') {
+      return id === 'claude'
+        ? '{"claude":"查 hosts 與反向代理","codex":"查 Docker","note":"各查各的"}'
+        : '{"claude":"查 hosts 與反向代理","codex":"查 Docker 與 cloudflared","note":"我多看 tunnel"}';
+    }
+    if (stage === 'plan') return '{"route":"self"}';
+    peak = Math.max(peak, ++running);
+    if (running === 2) bothStarted.resolve();
+    await bothStarted.promise;
+    --running;
+    return 'performed by ' + id;
+  }, {artifactDir});
+  runtime.submitMany({managers:['claude','codex'], text:'找出網站路徑', access:'full'});
+  await runtime.idle();
+  const talk = calls.filter((c) => c.stage === 'coordinate');
+  assert.deepEqual(talk.map((c) => c.id), ['claude', 'codex']);
+  assert.ok(talk.every((c) => !c.execute));
+  assert.match(talk[1].instructions, /查 Docker"/);
+  const work = calls.filter((c) => c.stage === 'self');
+  assert.equal(peak, 2);
+  const own = Object.fromEntries(work.map((c) => [c.id, c.instructions]));
+  assert.match(own.claude, /你這組負責：查 hosts 與反向代理。Codex 組負責：查 Docker 與 cloudflared/);
+  assert.match(own.codex, /你這組負責：查 Docker 與 cloudflared。Claude 組負責：查 hosts 與反向代理/);
+  assert.ok(calls.filter((c) => c.stage === 'plan').every((c) => /協商分工/.test(c.instructions)));
+  assert.ok(work.every((c) => !c.messages.some((m) => m.text.startsWith('performed by'))));
+  const texts = runtime.snapshot().messages.map((m) => m.text);
+  assert.ok(texts.some((text) => text.startsWith('分工提案：')));
+  assert.ok(texts.some((text) => text.startsWith('確認分工：') && text.includes('cloudflared')));
+});
+
+test('a split falls back to independent work when the proposal is unusable', async (t) => {
+  const artifactDir = mkdtempSync(join(tmpdir(),'goose-office-output-'));
+  const { runtime, calls } = office(t, async ({stage,id}) => {
+    if (stage === 'coordinate') return '我覺得都可以';
+    if (stage === 'plan') return '{"route":"self"}';
+    return 'performed by ' + id;
+  }, {artifactDir});
+  runtime.submitMany({managers:['claude','codex'], text:'找出網站路徑', access:'full'});
+  await runtime.idle();
+  assert.deepEqual(calls.filter((c) => c.stage === 'coordinate').map((c) => c.id), ['claude']);
+  assert.ok(calls.filter((c) => c.stage === 'self').every((c) => /另一位主管已先處理/.test(c.instructions)));
+  assert.ok(runtime.snapshot().tasks.every((task) => task.status === 'done'));
+});
+
 test('a failed worker leaves a truthful failure and skips manager review', async (t) => {
   const {runtime, calls} = office(t, async ({stage}) => {
     if (stage === 'plan') return '{"route":"delegate","worker":"claude-review","assignment":"校對"}';

@@ -287,6 +287,8 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
   const { provider } = agentConfig[id];
   const model = modelOverride ?? agentConfig[id].model;
   const options = prepareAgent(id, execute, effortOverride, workDir);
+  // Full-access Office turns skip the shared host lock so both managers can run at once.
+  const locked = execute && !fullAccess;
   Object.assign(options.env, { GOOSE_PROVIDER: provider, GOOSE_MODEL: model });
   const prompt = officeInstructions ?? systemPrompt(id, required, canDelegate, execute);
   const payload = JSON.stringify({ request, messages, attachments: attachmentText, officeContext });
@@ -295,7 +297,7 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
       model, effort: effortOverride, execute, fullAccess, artifactDir, images, input: `${prompt}\n\n${payload}`, onProgress,
       invoke: (command, args, input, feed) => invokeAgentCommand(command, args, input, options, signal, timeoutMs, feed, 'codex')
     });
-    const answer = await (execute ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+    const answer = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
     return decodeGooseAnswer(answer, id, required, maySuggest);
   }
   // Goose's ACP provider forwards user messages without the CLI system prompt.
@@ -306,7 +308,7 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
       options, prompt, payload, images, signal, timeoutMs, onProgress,
       extensions: execute ? extensions.split(',') : []
     });
-    const answer = await (execute ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+    const answer = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
     return decodeGooseAnswer(answer, id, required, maySuggest);
   }
   const stream = onProgress ? createGooseStream(onProgress) : null;
@@ -316,6 +318,6 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
     '--output-format', stream ? 'stream-json' : 'json', '--system', prompt,
     '--instructions', '-'
   ], input, options, signal, timeoutMs, stream?.feed);
-  const stdout = await (execute ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+  const stdout = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
   return stream ? decodeGooseAnswer(stream.finish(), id, required, maySuggest) : readGooseReply(stdout, id, required, maySuggest);
 }
