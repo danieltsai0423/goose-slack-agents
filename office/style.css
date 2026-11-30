@@ -937,3 +937,23 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;color:inherit;bo
 @keyframes toast-in{from{opacity:0;transform:translateX(16px)}}
 @keyframes toast-out{to{opacity:0;transform:translateX(16px)}}
 @keyframes floor-swap{from{opacity:.15;filter:saturate(.6)}}
+
+/* Phones and tablets (audit 002). iPhone Safari zooms the page into any field under 16 px, so fields get 16 px text;
+   every control gets a 44 px target; the smallest labels go up to 12 px. Desktop (fine pointer) is unchanged. */
+@media (pointer: coarse) {
+  /* !important: these are floors for touch, and must beat the many component rules that set a smaller size. */
+  input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]), select, textarea { font-size: 16px !important; }
+  button, select, summary, .search, .folder-item, .wallet, .shop-trigger, .game-btn, input[type=range],
+  input:not(.search input,[type=checkbox],[type=radio],[type=file],[type=hidden]) { min-height: 44px !important; }
+  button, summary { min-width: 44px; }
+  .search input { min-height: 40px; }
+  .login-dialog a, .usage-popover a { display: inline-flex; align-items: center; min-height: 44px; }
+  .worker { min-height: 44px; }
+  .status, .mood-label, .setting-key, .floor-label, #nav-count, .meta, .mood-chip, .setting-apply, #selection-hint,
+  .model-head span, .mood-meter b, .staff-fav span, .tier-tag, .fav-ribbon, .stat-part, .stat-part span { font-size: 12px !important; }
+}
+/* Phones: the five shop tabs share one row so none is cut off. */
+@media (max-width: 570px) {
+  #shop-view .shop-tabs { gap: 4px; overflow: visible; }
+  #shop-view .shop-tabs button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; padding: 4px 2px; justify-content: center; white-space: nowrap; }
+}

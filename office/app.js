@@ -364,7 +364,7 @@ function renderTeams() {
     $('team-count').textContent=staff.filter(person=>person.kind==='manager').length+' 位主管 · '+staff.filter(person=>person.kind==='worker').length+' 位員工';
   }
   const person=staff.find(p=>p.id===selected);
-  $('selection-hint').textContent=person ? person.name+' · '+(person.kind==='manager'?'主管':titleFor(person.manager)+' 組 / '+person.role)+' · '+readable(person.status) : '點選角色查看成員 · 拖曳移動、滾輪縮放';
+  $('selection-hint').textContent=person ? person.name+' · '+(person.kind==='manager'?'主管':titleFor(person.manager)+' 組 / '+person.role)+' · '+readable(person.status) : (matchMedia('(pointer: coarse)').matches?'點選角色查看成員 · 拖曳移動、雙指縮放':'點選角色查看成員 · 拖曳移動、滾輪縮放');
   renderPersonality(staff);
   const economy=shop?.economy;
   const data={agents:staff,selected,lifeEnabled,daylight,economy:economy&&{floor:economy.floor,placed:economy.placed,agents:economy.agents},tasks:state.tasks.map(({threadId,manager,workerId,status,createdAt,updatedAt,text})=>

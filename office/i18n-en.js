@@ -17,6 +17,7 @@ export const dictionary = {
   'Claude 與 Codex 的等角視角像素辦公室。拖曳移動、滾輪或雙指縮放，方向鍵與 +、- 也可操作；也可在下方團隊成員區選取座位。':
     'Isometric pixel office for Claude and Codex. Drag to pan, scroll or pinch to zoom, or use the arrow keys and + / −. You can also pick a seat in the team list below.',
   '點選角色查看成員 · 拖曳移動、滾輪縮放': 'Click a character to see who it is · drag to pan, scroll to zoom',
+  '點選角色查看成員 · 拖曳移動、雙指縮放': 'Tap a character to see who it is · drag to pan, pinch to zoom',
   '可在下方選取團隊成員': 'Pick a team member below',
   '暫停辦公室動畫（人物會停在座位上）': 'Pause office animation (everyone stays at their desk)',
   '播放辦公室動畫（包含走動、小動作與遊樂設施）': 'Play office animation (walking, small habits and games)',
