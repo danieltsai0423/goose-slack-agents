@@ -22,6 +22,9 @@ function pick(list, random) {
   return list.at(-1);
 }
 const between = (random, [low, high]) => low + random() * (high - low);
+// Spots are reserved by name and by tile, so two people never end up standing on the same tile.
+const tileKey = tile => 'tile:' + tile[0] + ',' + tile[1];
+const tilesOf = dest => dest.group ? dest.group.map(spot => tileKey(spot.tile)) : dest.tile ? [tileKey(dest.tile)] : [];
 
 export function createBehaviors(random = Math.random) {
   const people = new Map();
@@ -52,16 +55,17 @@ export function createBehaviors(random = Math.random) {
   return {
     // ctx: ids, working/tired/happy (Sets), blocked (Set: people a scripted scene is using), enabled,
     // maxWalkers, errands(id, working) → [{ key, ... }], measure(id, dest) → walk ms or null.
+    // reserved: tile keys ('tile:x,y') someone else is using, e.g. the two people in a scripted conversation.
     step(now, { ids, working = new Set(), tired = new Set(), happy = new Set(), blocked = new Set(), enabled = true,
-      maxWalkers = 2, errands = () => [], measure = () => null }) {
+      maxWalkers = 2, errands = () => [], measure = () => null, reserved = new Set() }) {
       const acts = new Map();
       if (!enabled) { people.clear(); return acts; }
       for (const id of people.keys()) if (!ids.includes(id)) people.delete(id);
-      const taken = new Set();
+      const taken = new Set(reserved);
       let walkers = 0;
       for (const id of ids) {
         const act = person(id, now).act;
-        if (act?.kind === 'errand') { walkers++; taken.add(act.dest.groupKey ?? act.dest.key); }
+        if (act?.kind === 'errand') { walkers++; taken.add(act.dest.groupKey ?? act.dest.key); if (act.dest.tile) taken.add(tileKey(act.dest.tile)); }
       }
       const away = id => people.get(id)?.act?.kind === 'errand';
 
@@ -82,7 +86,7 @@ export function createBehaviors(random = Math.random) {
           let chosen = null;
           const roll = random();
           if (walkers < maxWalkers && roll < (busy ? 0.3 : 0.32)) {
-            const options = errands(id, busy).filter(dest => !taken.has(dest.key));
+            const options = errands(id, busy).filter(dest => !taken.has(dest.key) && !tilesOf(dest).some(key => taken.has(key)));
             for (let tries = 0; tries < 3 && options.length && !chosen; tries++) {
               const dest = options.splice(Math.floor(random() * options.length), 1)[0];
               if (dest.group) {
@@ -100,7 +104,7 @@ export function createBehaviors(random = Math.random) {
                     action: dest.group[i].action, emote: dest.group[i].emote, start: now, walk: walks[i], playAt: now + longest,
                     backAt: now + longest + stay, backFrom: 0, endsAt: now + longest + stay + walks[i] };
                 });
-                taken.add(dest.key); walkers += members.length;
+                taken.add(dest.key); for (const key of tilesOf(dest)) taken.add(key); walkers += members.length;
                 chosen = people.get(id).act;
                 break;
               }
@@ -109,7 +113,7 @@ export function createBehaviors(random = Math.random) {
               const stay = between(random, dest.visit ? [4500, 7500] : [3500, 7000]);
               chosen = { kind: 'errand', dest, work: busy, action: dest.action, emote: dest.emote, start: now, walk, playAt: now + walk,
                 backAt: now + walk + stay, backFrom: 0, endsAt: now + 2 * walk + stay };
-              taken.add(dest.key); walkers++;
+              taken.add(dest.key); for (const key of tilesOf(dest)) taken.add(key); walkers++;
             }
           }
           if (!chosen && (!busy || roll < 0.75)) {

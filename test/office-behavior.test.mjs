@@ -69,3 +69,22 @@ test('disabling life or a scripted scene clears ambient acts', () => {
   const acts = behaviors.step(30000, { ids, blocked: new Set(ids), errands, measure: () => 1500 });
   assert.equal(acts.size, 0);
 });
+
+test('two people never head to the same tile, and reserved tiles stay free', () => {
+  // Different spots that share a tile (two names for one corner, visits that land beside the same desk).
+  const crowded = id => [
+    { key: 'corner-a', tile: [3, 3], action: 'look' }, { key: 'corner-b', tile: [3, 3], action: 'look' },
+    { key: 'lounge', tile: [6, 2], action: 'look' }, { key: 'window', tile: [8, 1], action: 'look' },
+    ...ids.filter(other => other !== id).map(other => ({ key: 'seat:' + other, tile: [5, 5], visit: other, action: 'talk' }))
+  ];
+  const behaviors = createBehaviors(seeded(11));
+  let went = 0;
+  for (let now = 0; now <= 240000; now += 100) {
+    const acts = behaviors.step(now, { ids, maxWalkers: 4, errands: crowded, measure: () => 1500, reserved: new Set(['tile:6,2']) });
+    const tiles = [...acts.values()].filter(act => act.kind === 'errand').map(act => act.dest.tile.join(','));
+    went += tiles.length;
+    assert.equal(new Set(tiles).size, tiles.length, `two people share a tile at ${now}: ${tiles}`);
+    assert.ok(!tiles.includes('6,2'), 'someone walked onto a reserved tile');
+  }
+  assert.ok(went > 0);
+});

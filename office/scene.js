@@ -338,7 +338,7 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     routes.clear();
     // Moving to another floor fades the new room in (CSS keeps it still when the animation switch is off).
     if (changedFloor) { canvas.classList.remove('floor-swap'); void canvas.offsetWidth; canvas.classList.add('floor-swap'); }
-    if (changedFloor) { camera.zoom = 0; camera.x = floor.proj.width / 2; camera.y = floor.proj.height / 2; petBrains.reset(); petPoses = new Map(); }
+    if (changedFloor) { camera.zoom = 0; camera.x = floor.proj.width / 2; camera.y = floor.proj.height / 2; petBrains.reset(); petPoses = new Map(); lifeSpots = { id: null, tiles: new Map() }; }
     resize();
   }
 
@@ -392,9 +392,52 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     }
     return routes.get(key);
   }
+  // Nobody shares a tile: where people on errands are headed, and where each person in a scripted scene stands.
+  const tileId = ([x, y]) => x + ',' + y;
+  function errandTiles(except = null) {
+    const out = new Set();
+    for (const [id, act] of acts) {
+      if (id === except || act.kind !== 'errand') continue;
+      if (act.dest.tile) out.add(tileId(act.dest.tile));
+    }
+    return out;
+  }
+  // The nearest open tile to `tile` that is not in `avoid` (the tile itself if it is free).
+  function freeNear(tile, avoid) {
+    const { grid } = floor.plan, seats = seatTiles();
+    const queue = [[tile[0], tile[1], 0]], seen = new Set([tileId(tile)]);
+    while (queue.length) {
+      const [x, y, depth] = queue.shift();
+      if (!avoid.has(x + ',' + y) && (depth === 0 || (!grid.isBlocked(x, y) && !seats.has(x + ',' + y)))) return [x, y];
+      if (depth >= 4) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (seen.has(nx + ',' + ny) || grid.isBlocked(nx, ny) || grid.walled(x, y, nx, ny)) continue;
+        seen.add(nx + ',' + ny);
+        queue.push([nx, ny, depth + 1]);
+      }
+    }
+    return tile;
+  }
+  // Fixed when a scene starts, so the spots don't jump around while people talk.
+  let lifeSpots = { id: null, tiles: new Map() };
+  function lifeSpotsFor(life) {
+    if (!life) return new Map();
+    if (lifeSpots.id === life.id) return lifeSpots.tiles;
+    const avoid = errandTiles(), tiles = new Map();
+    life.actors.forEach((id, index) => {
+      const base = placeTile(life.place, index);
+      if (!base) return;
+      const at = freeNear(base, avoid);
+      avoid.add(tileId(at));
+      tiles.set(id, [at[0], at[1], base[2]]);
+    });
+    lifeSpots = { id: life.id, tiles };
+    return tiles;
+  }
   function poseFor(id, life, index) {
     if (still() || !floor.plan.seats[id]) return null;
-    const place = placeTile(life.place, index);
+    const place = lifeSpotsFor(life).get(id);
     if (!place) return null;
     const route = routeFor(id, place);
     if (life.elapsed < life.walk) return { ...along(route, life.elapsed / life.walk), moving: true };
@@ -413,7 +456,10 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     const talking = life.kind === 'social' || life.kind === 'recap';
     const action = talking ? (life.speech?.actor === id ? 'talk' : 'listen')
       : life.place === 'board' || life.place === 'boardRight' ? 'write' : propActions[life.prop] || 'look';
-    return { x: end[0], y: end[1], facing: place[2] || 'sw', prop: talking ? null : life.prop, action };
+    // In a conversation, face the other person (their spot may have moved off the usual lounge tile).
+    const partner = talking && [...lifeSpotsFor(life)].find(([other]) => other !== id)?.[1];
+    const facing = partner ? facingOf(partner[0] - place[0], partner[1] - place[1], place[2] || 'sw') : place[2] || 'sw';
+    return { x: end[0], y: end[1], facing, prop: talking ? null : life.prop, action };
   }
   /* ambient errands */
   function pathFor(id, tile) {
@@ -426,22 +472,24 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     return routes.get(key);
   }
   // A free tile beside a colleague's chair to stand on while chatting.
-  function besideSeat(id) {
+  // avoid: tiles ('x,y') someone else will be standing on.
+  function besideSeat(id, avoid = new Set()) {
     const seat = floor.plan.seats[id];
     if (!seat) return null;
     const seatTiles = new Set(Object.values(floor.plan.seats).map(s => s.tile.join(',')));
     const [x, y] = seat.tile;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + dx, ny = y + dy;
-      if (floor.plan.grid.isBlocked(nx, ny) || seatTiles.has(nx + ',' + ny) || floor.plan.grid.walled(x, y, nx, ny)) continue;
+      if (floor.plan.grid.isBlocked(nx, ny) || seatTiles.has(nx + ',' + ny) || floor.plan.grid.walled(x, y, nx, ny) || avoid.has(nx + ',' + ny)) continue;
       return [nx, ny];
     }
     return null;
   }
   function errandsFor(id, working) {
     const L = floor.layout, list = [];
+    const avoid = new Set([...errandTiles(id), ...[...lifeSpotsFor(frame).values()].map(tileId)]);
     const visit = other => {
-      const tile = besideSeat(other);
+      const tile = besideSeat(other, avoid);
       if (!tile) return;
       const [px, py] = floor.plan.seats[other].point;
       list.push({ key: 'seat:' + other, tile, visit: other, action: 'talk', emote: 'chat', facing: facingOf(px - tile[0] - 0.5, py - tile[1] - 0.5, 'sw') });
@@ -609,7 +657,8 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
       blocked: new Set(frame?.actors || []), enabled: animateLife,
       tired: new Set(ids.filter(id => moods[id] === 'tired' || moods[id] === 'sad')),
       happy: new Set(ids.filter(id => moods[id] === 'happy' || moods[id] === 'elated')),
-      maxWalkers: Math.max(1, Math.min(3, Math.floor(ids.length / 2))), errands: errandsFor, measure: measureErrand
+      maxWalkers: Math.max(1, Math.min(3, Math.floor(ids.length / 2))), errands: errandsFor, measure: measureErrand,
+      reserved: new Set([...lifeSpotsFor(frame).values()].map(tile => 'tile:' + tile[0] + ',' + tile[1]))
     });
     // People out on an errand sit out the scripted scenes until they are back at their desk.
     const lifeRoster = roster.map(agent => acts.get(agent.id)?.kind === 'errand' ? { ...agent, status: 'away' } : agent);
