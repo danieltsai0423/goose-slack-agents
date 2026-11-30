@@ -262,7 +262,24 @@ function renderPersonality(staff = workers()) {
     '常做的事 · '+personality.habits.map(habit=>habit.action).join('、');
   renderProfileEconomy(person.id);
 }
-let previousProfileEconomy='';
+let previousProfileEconomy='', previousPets='', selectedPet=null;
+// The pets panel under the map. Rebuilt only when a pet, the funds or the chosen member changes.
+function renderPets() {
+  if(!shop)return;
+  const economy=shop.economy;
+  const here=economy?(economy.pets||[]).slice(0,economy.petCapacity):[];
+  if(selectedPet&&!here.some(pet=>pet.uid===selectedPet))selectedPet=null;
+  const key=JSON.stringify([selected,selectedPet,economy?.funds,economy?.petCapacity,here.map(pet=>[pet.uid,pet.name,Math.round(pet.fullness),Math.round(pet.happiness),pet.playedAt,pet.bond]),Math.floor(Date.now()/60000)]);
+  if(key===previousPets)return;
+  previousPets=key;
+  $('pet-count').textContent=economy?here.length+' / '+economy.petCapacity+' 隻':'';
+  $('pet-panel-body').replaceChildren(shop.petPanel(selectedPet));
+}
+function selectPet(uid) {
+  selectedPet=selectedPet===uid?null:uid;
+  renderTeams();
+  if(selectedPet)document.querySelector(`[data-pet="${CSS.escape(selectedPet)}"]`)?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
 function renderProfileEconomy(id) {
   const economy=shop?.economy;
   const key=JSON.stringify([id,economy?.agents[id],economy?.inventory]);
@@ -366,8 +383,10 @@ function renderTeams() {
   const person=staff.find(p=>p.id===selected);
   $('selection-hint').textContent=person ? person.name+' · '+(person.kind==='manager'?'主管':titleFor(person.manager)+' 組 / '+person.role)+' · '+readable(person.status) : (matchMedia('(pointer: coarse)').matches?'點選角色查看成員 · 拖曳移動、雙指縮放':'點選角色查看成員 · 拖曳移動、滾輪縮放');
   renderPersonality(staff);
+  renderPets();
   const economy=shop?.economy;
-  const data={agents:staff,selected,lifeEnabled,daylight,economy:economy&&{floor:economy.floor,placed:economy.placed,agents:economy.agents},tasks:state.tasks.map(({threadId,manager,workerId,status,createdAt,updatedAt,text})=>
+  const data={agents:staff,selected,selectedPet,lifeEnabled,daylight,economy:economy&&{floor:economy.floor,placed:economy.placed,agents:economy.agents,
+    pets:economy.pets,petCapacity:economy.petCapacity},tasks:state.tasks.map(({threadId,manager,workerId,status,createdAt,updatedAt,text})=>
     ({threadId,manager,workerId,status,createdAt,updatedAt,brief:summarizeBrief(text)}))};
   const sceneKey=JSON.stringify(data);
   if(scene && previousScene!==sceneKey){
@@ -1024,12 +1043,14 @@ const workspaceTools=mountWorkspaceTools({
   openThread, openTask(id) {const task=state.tasks.find(item=>item.id===id); if(task)openThread(task.threadId);},
   openNew, when
 });
-try{scene=createOfficeScene($('office-canvas'),{onSelect:selectEmployee,onLife:renderOfficeLife,onView:followSpeech});}catch(error){console.error('Office scene',error);$('selection-hint').textContent='可在下方選取團隊成員';}
+try{scene=createOfficeScene($('office-canvas'),{onSelect:selectEmployee,onLife:renderOfficeLife,onView:followSpeech,onPet:selectPet});}catch(error){console.error('Office scene',error);$('selection-hint').textContent='可在下方選取團隊成員';}
 var shop=mountOfficeShop({
   el, getSelected:()=>selected, getStaff:()=>workers(),
   onChange(){ if(view==='floor'||scene)renderTeams(); },
   onOpen(){ if(view!=='shop'){showView('shop');window.scrollTo({top:0});} },
-  onReact(targets,item,lead,line){ const point=scene?.react?.(targets,item); showReaction(lead,line,point); previousProfileEconomy=''; renderTeams(); }
+  onReact(targets,item,lead,line){ const point=scene?.react?.(targets,item); showReaction(lead,line,point); previousProfileEconomy=''; renderTeams(); },
+  // 陪玩: the pet runs to that member on the map, who says something about it.
+  onPetPlay(uid,member,line){ scene?.callPet?.(uid,member); renderTeams(); showReaction(member,line,scene?.anchorOf?.(member)); }
 });
 if('ResizeObserver' in window){
   new ResizeObserver(()=>positionOfficeDialogue(reaction?.speech||lifeFrame?.speech)).observe($('office-canvas'));

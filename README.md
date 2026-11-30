@@ -116,11 +116,12 @@ Between tasks, everyone has a life of their own. At their desks they sip tea, sc
 
 ![The shop's furniture tab: the current layout with floor, large and wall spots, and the games catalog](docs/images/shop-zh.png)
 
-The **Shop** has four sections:
+The **Shop** has five sections:
 
 - **Items:** Tea, espresso, bubble tea, ramen, sweets, nap pillows and more, given to one person (everyone has a favorite worth ×1.6), or team events like a party or a hot-spring trip.
 - **Furniture:** A bonsai, espresso machine, aquarium, office cat, sleep pod and more, plus **ten games**. Single-player games include a claw machine, basketball machine, dance machine, VR and a racing simulator. The 2×2 games are ping-pong, air hockey, pool, karaoke and board games, and staff invite each other to play these together. Games only animate while someone is playing.
 - **Perks:** Flexible hours, gym subsidy, pet-friendly office, year-end bonus. Buy once, keep forever.
+- **Pets:** Adopt cats (ginger tabby, calico, black cat, Siamese), dogs (Shiba, corgi, dachshund, golden retriever), a white goose, a mini pig or a call duck. Each floor has room for 1 to 5 pets (the pet-friendly perk adds one). Pets get hungry and bored over time: feed them and have someone play with them. A fed, happy pet lifts everyone's hourly mood or energy, and a starving one drags mood down. Playing builds a bond, and a pet's best friend gets extra mood. In the office the pets are sprite-stacked voxel models that wander, nap, sit by the people they like, and come running when you pick 陪玩 (Play). The goose chases people.
 - **Floors:** The building has seven floors. Bigger floors cost more, earn more and fit more:
 
 | Floor | Size | Small / large / wall spots |
@@ -205,6 +206,7 @@ Tests use simulated agents and isolated databases, so they need no Slack, model 
 | Web pages, task desk, history | `office/index.html`, `office/app.js`, `office/style.css` |
 | Office scene, floors, people | `office/scene.js`, `office/iso-*.js`, `office/behavior.js`, `office/life.js` |
 | Shop and economy | `office/economy.js`, `office/office-shop.js`, `src/office-economy.mjs` |
+| Pets | `office/pets.js` (catalog and rules), `office/pet-models.js` (voxel models), `office/pet-behavior.js` (what they do on the map) |
 | Translations | `office/i18n.js`, `office/i18n-en.js` (English keyed by the Chinese source text) |
 | Characters and 3D furniture | `office/anime-people.js` (anime staff sprites), `office/stack.js` (sprite-stacking renderer), `office/voxel-furniture.js` |
 | Server, tasks, models | `src/office-server.mjs`, `src/office-runtime.mjs`, `src/office-runner.mjs`, `src/goose.mjs` |

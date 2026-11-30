@@ -116,11 +116,12 @@ npm run smoke -- claude
 
 ![商店的家具分頁：目前擺設（地面、大型、牆面格位）與遊樂設施目錄](docs/images/shop-zh.png)
 
-**商店**分成四類：
+**商店**分成五類：
 
 - **道具**：焙茶、濃縮咖啡、珍奶、拉麵、甜點、午睡枕等，可以送給個人（每人有一樣最愛，效果 ×1.6），也有派對、溫泉旅行等全員活動。
 - **家具**：盆景、咖啡機、魚缸、辦公室貓咪、睡眠艙等，以及**十種遊樂設施**。單人遊戲有夾娃娃機、投籃機、跳舞機、VR 和賽車模擬器；2×2 的大型設施有桌球、空氣曲棍球、撞球、卡拉OK 和桌遊，員工會互相邀約一起玩。設施只有在有人玩時才會動。
 - **福利**：彈性工時、健身補助、寵物友善、年終分紅，買一次永久有效。
+- **寵物**：可以領養貓（橘貓、三花、黑貓、暹羅）、狗（柴犬、柯基、臘腸、黃金獵犬）、大白鵝、迷你豬和柯爾鴨。每層樓可養 1 到 5 隻（寵物友善福利再多 1 隻）。寵物會隨時間變餓、變無聊，要餵食和找人陪玩；吃飽又開心時，全員每小時的心情或精力會提升，餓壞了反而拖累心情。陪玩會累積親密度，寵物最要好的成員心情額外加成。辦公室裡的寵物是 sprite stacking 體素模型，會到處走、睡午覺、坐到喜歡的人旁邊，按「陪玩」就會跑過去；大白鵝會追人。
 - **樓層**：大樓共七層，越高越貴、收入越高，也放得下越多家具：
 
 | 樓層 | 大小 | 地面 / 大型 / 牆面格位 |
@@ -205,6 +206,7 @@ npm test
 | 網頁、交辦台、任務紀錄 | `office/index.html`、`office/app.js`、`office/style.css` |
 | 辦公室場景、樓層、人物 | `office/scene.js`、`office/iso-*.js`、`office/behavior.js`、`office/life.js` |
 | 商店與經營 | `office/economy.js`、`office/office-shop.js`、`src/office-economy.mjs` |
+| 寵物 | `office/pets.js`（目錄與規則）、`office/pet-models.js`（體素模型）、`office/pet-behavior.js`（地圖上的行為） |
 | 翻譯 | `office/i18n.js`、`office/i18n-en.js`（以中文原文為鍵的英文對照） |
 | 角色與 3D 家具 | `office/anime-people.js`（動漫員工）、`office/stack.js`（sprite stacking 渲染器）、`office/voxel-furniture.js` |
 | 服務、任務、模型 | `src/office-server.mjs`、`src/office-runtime.mjs`、`src/office-runner.mjs`、`src/goose.mjs` |

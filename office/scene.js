@@ -3,6 +3,9 @@ import { facilities } from './iso-facilities.js';
 import { headingOf } from './stack.js';
 import { drawAnimeCharacter } from './anime-people.js';
 import { drawFurnitureStack } from './voxel-furniture.js';
+import { drawPet } from './pet-models.js';
+import { createPetBehaviors } from './pet-behavior.js';
+import { isContent, speciesById } from './pets.js';
 
 // Static pieces drawn as sprite-stacked voxel models instead of flat iso drawings.
 const stackedProps = new Set();
@@ -222,7 +225,7 @@ function easeHeading(headings, id, target, dt) {
 }
 
 function drawFrame(world, floor, { agents, poses, moods, selected, hovered, tick, effects, now, deskProp, looks = new Map(), active = new Set(),
-  headings = new Map(), dt = 0, flat = false, night = false, placed = {} }) {
+  headings = new Map(), dt = 0, flat = false, night = false, placed = {}, pets = [], selectedPet = null, hoveredPet = null }) {
   const ctx = world.getContext('2d');
   ctx.clearRect(0, 0, world.width, world.height);
   ctx.drawImage(floor.base, 0, 0);
@@ -265,10 +268,28 @@ function drawFrame(world, floor, { agents, poses, moods, selected, hovered, tick
       }
     });
   }
+  // Pets: sprite-stacked voxel models, depth-sorted with everything else.
+  const petAnchors = new Map();
+  for (const pet of pets) {
+    list.push({
+      key: pet.x + pet.y + 0.0005, draw: q => {
+        const [sx, sy] = q.at(pet.x, pet.y);
+        const top = drawPet(q, pet.species, pet.pose, pet.x, pet.y, pet.heading, pet.hop || 0);
+        if (top == null) return;
+        petAnchors.set(pet.uid, { x: sx, y: sy, top, emote: pet.emote });
+        if (selectedPet === pet.uid || hoveredPet === pet.uid) {
+          q.poly([[sx - 3, top - 5], [sx + 4, top - 5], [sx + 0.5, top - 1]], '#e6c36a');
+          q.box(sx - 3, top - 6, 7, 1, '#fff6e0');
+        }
+      }
+    });
+  }
   list.sort((a, b) => a.key - b.key);
   for (const item of list) item.draw(p, tick, { active });
   if (night) nightLight(ctx, floor, agents, placed, tick);
   for (const anchor of anchors.values()) if (anchor.emote) drawEmote(p, anchor.emote, anchor.x, anchor.top, tick);
+  for (const anchor of petAnchors.values()) if (anchor.emote) drawEmote(p, anchor.emote, anchor.x, anchor.top + 2, tick);
+  anchors.pets = petAnchors;
   for (const effect of effects) {
     const anchor = anchors.get(effect.id);
     if (!anchor) continue;
@@ -280,7 +301,7 @@ function drawFrame(world, floor, { agents, poses, moods, selected, hovered, tick
   return anchors;
 }
 
-export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => {}, onView = () => {} } = {}) {
+export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => {}, onView = () => {}, onPet = () => {} } = {}) {
   const ctx = canvas.getContext('2d');
   canvas.tabIndex = 0;
   let floorId = 1, placed = {}, moods = {}, layoutKey = '';
@@ -299,6 +320,10 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
   const ambient = createOfficeLife();
   const behaviors = createBehaviors();
   let acts = new Map();
+  // Pets living on this floor (from the economy), what each is doing, and calls from the pet panel.
+  const petBrains = createPetBehaviors();
+  let petList = [], petPoses = new Map(), selectedPet = null;
+  const petCalls = new Map();
   const camera = { x: floor.proj.width / 2, y: floor.proj.height / 2, zoom: 0, fit: 1, cssW: 1, cssH: 1, dpr: 1 };
 
   function rebuild() {
@@ -313,7 +338,7 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     routes.clear();
     // Moving to another floor fades the new room in (CSS keeps it still when the animation switch is off).
     if (changedFloor) { canvas.classList.remove('floor-swap'); void canvas.offsetWidth; canvas.classList.add('floor-swap'); }
-    if (changedFloor) { camera.zoom = 0; camera.x = floor.proj.width / 2; camera.y = floor.proj.height / 2; }
+    if (changedFloor) { camera.zoom = 0; camera.x = floor.proj.width / 2; camera.y = floor.proj.height / 2; petBrains.reset(); petPoses = new Map(); }
     resize();
   }
 
@@ -459,6 +484,31 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     for (let i = 1; i < route.length; i++) length += Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]);
     return Math.max(900, length * msPerTile);
   }
+  /* pets */
+  const seatTiles = () => new Set(Object.values(floor.plan.seats).map(seat => seat.tile.join(',')));
+  // A random open tile, optionally within `radius` of `near`, that someone at a desk can walk to.
+  function openTile(near = null, radius = 4) {
+    const { grid } = floor.plan, seats = seatTiles();
+    const anchor = Object.values(floor.plan.seats)[0]?.tile;
+    for (let tries = 0; tries < 24; tries++) {
+      const x = near ? near[0] + Math.round((Math.random() * 2 - 1) * radius) : Math.floor(Math.random() * grid.w);
+      const y = near ? near[1] + Math.round((Math.random() * 2 - 1) * radius) : Math.floor(Math.random() * grid.h);
+      if (grid.isBlocked(x, y) || seats.has(x + ',' + y) || (near && x === near[0] && y === near[1])) continue;
+      if (anchor && !grid.path(anchor, [x, y])) continue;
+      return [x, y];
+    }
+    return near || anchor || [1, 1];
+  }
+  function petContext() {
+    const members = [...agents.keys()].filter(id => floor.plan.seats[id] && !poses.has(id) && !frame?.actors.includes(id));
+    return {
+      pets: petList.map(pet => ({ uid: pet.uid, species: speciesById[pet.species], bond: pet.bond, content: isContent(pet), hungry: pet.fullness < 30 })),
+      night: nightNow, members, calls: petCalls,
+      spawn: () => openTile(), nearby: here => openTile(here, 4),
+      path: (from, to) => floor.plan.grid.path(from, to),
+      visitSpot: id => { const tile = besideSeat(id); return tile ? { tile, face: floor.plan.seats[id].point } : null; }
+    };
+  }
   function errandPose(id, act, now) {
     const route = pathFor(id, act.dest.tile);
     if (!route) return null;
@@ -506,6 +556,15 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
       const action = eating && progress < 0.55 ? eating : 'cheer';
       looks.set(effect.id, { action, hop: action === 'cheer' ? Math.round(Math.abs(Math.sin(progress * Math.PI * 5)) * 3) : 0,
         prop: action === 'drink' ? 'cup' : action === 'eat' ? 'snack' : null });
+    }
+    // A pet sitting beside a desk gets petted (or, for the goose, the person jumps).
+    for (const pet of petPoses.values()) {
+      const id = pet.with;
+      if (!id || pet.moving || looks.has(id) || poses.has(id) || !floor.plan.seats[id]) continue;
+      const [sx, sy] = floor.plan.seats[id].point;
+      const facing = facingOf(pet.x - sx, pet.y - sy, floor.plan.seats[id].facing);
+      if (pet.chase) { if (pet.emote) looks.set(id, { action: 'cheer', emote: 'alert', hop: Math.round(Math.abs(Math.sin(now / 90)) * 2) }); }
+      else if (pet.play || !workingStates.has(agents.get(id)?.status)) looks.set(id, { action: 'pet', facing });
     }
     for (const [id, act] of acts) {
       if (looks.has(id) || poses.has(id) || act.kind !== 'fidget' || !floor.plan.seats[id]) continue;
@@ -574,11 +633,17 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     }
     if (frame?.place?.startsWith('slot:') && frame.elapsed >= frame.walk && frame.elapsed < frame.endsAt - frame.start - frame.walk) active.add(frame.place.slice(5));
     effects = effects.filter(effect => now - effect.start < effect.duration);
+    // Pets move with office life; when it is off they sit still where they are.
+    if (animateLife || petPoses.size !== petList.length) {
+      const raw = petBrains.step(now, petContext());
+      petPoses = new Map([...raw].map(([uid, pose]) => [uid, animateLife ? pose : { ...pose, moving: false, pose: 'sit', emote: null, with: null, hop: 0 }]));
+    }
     const liveTick = still() ? 0 : tick;
     anchors = drawFrame(world, floor, {
       agents, poses, moods, selected, hovered, tick: liveTick, effects, now, looks: looksFor(now), active,
       headings, dt: lastRender ? Math.min(0.25, (now - lastRender) / 1000) : 0,
-      night: nightNow, placed,
+      night: nightNow, placed, selectedPet, hoveredPet: hovered?.startsWith?.('pet:') ? hovered.slice(4) : null,
+      pets: petList.filter(pet => petPoses.has(pet.uid)).map(pet => ({ ...pet, ...petPoses.get(pet.uid) })),
       deskProp: (id, agent) => animateLife && agent.status === 'idle' && !frame?.actors.includes(id) && !acts.has(id) &&
         (now + variants[id] * 2090) % (5100 + variants[id] * 1140) < 1250 ? deskProps[variants[id]] : null
     });
@@ -600,6 +665,12 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     paintPaper(ctx, canvas.width, canvas.height, d, floor.layout.theme);
     const dx = Math.round(canvas.width / 2 - camera.x * s), dy = Math.round(canvas.height / 2 - camera.y * s);
     ctx.drawImage(world, dx, dy, Math.round(world.width * s), Math.round(world.height * s));
+    const petTip = hovered?.startsWith('pet:') && petList.find(pet => 'pet:' + pet.uid === hovered);
+    if (petTip) {
+      const a = anchors.pets?.get(petTip.uid);
+      if (a) tooltip(petTip.name, a);
+      return;
+    }
     const tip = hovered && agents.get(hovered);
     if (tip && frame?.speech?.actor !== hovered) {
       const a = anchors.get(hovered);
@@ -615,6 +686,17 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
       }
     }
   }
+  function tooltip(label, a) {
+    const d = camera.dpr;
+    const [x, y] = toCss(a.x, a.top);
+    const text = String(label).slice(0, 21);
+    ctx.font = `bold ${Math.round(11 * d)}px ui-monospace, "Microsoft JhengHei", monospace`;
+    const w = ctx.measureText(text).width + 12 * d, h = 18 * d;
+    const left = Math.min(canvas.width - w - 2, Math.max(2, x * d - w / 2)), top = Math.max(2, y * d - h - 12 * d);
+    ctx.fillStyle = '#2f3436'; ctx.fillRect(left, top, w, h);
+    ctx.fillStyle = '#ffefd0'; ctx.fillRect(left + d, top + d, w - 2 * d, h - 2 * d);
+    ctx.fillStyle = '#2f3436'; ctx.textBaseline = 'middle'; ctx.fillText(text, left + 6 * d, top + h / 2);
+  }
   function requestDraw() {
     if (raf || dead) return;
     raf = requestAnimationFrame(() => { raf = 0; blit(); });
@@ -627,8 +709,12 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
   function hit(cx, cy) {
     const [wx, wy] = toWorld(cx, cy);
     let best = null;
+    let bestY = -Infinity;
     for (const [id, a] of anchors) {
-      if (Math.abs(wx - a.x) <= 8 && wy >= a.top - 2 && wy <= a.y + 3 && (!best || a.y > anchors.get(best).y)) best = id;
+      if (Math.abs(wx - a.x) <= 8 && wy >= a.top - 2 && wy <= a.y + 3 && a.y > bestY) { best = id; bestY = a.y; }
+    }
+    for (const [uid, a] of anchors.pets || []) {
+      if (Math.abs(wx - a.x) <= 7 && wy >= a.top - 2 && wy <= a.y + 3 && a.y > bestY) { best = 'pet:' + uid; bestY = a.y; }
     }
     return best;
   }
@@ -667,7 +753,10 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     const point = local(e);
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (drag && !drag.moved && pointers.size === 0) { const id = hit(...point); if (id) onSelect(id); }
+    if (drag && !drag.moved && pointers.size === 0) {
+      const id = hit(...point);
+      if (id?.startsWith('pet:')) onPet(id.slice(4)); else if (id) onSelect(id);
+    }
     if (pointers.size === 0) { drag = null; canvas.classList.remove('dragging'); }
   }
   function leave() { if (!pointers.size && hovered) { hovered = null; requestDraw(); } }
@@ -701,10 +790,12 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     if (typeof state.lifeEnabled === 'boolean') lifeEnabled = state.lifeEnabled;
     if (state.daylight && state.daylight !== daylight) { daylight = state.daylight; rebuild(); }
     if ('selected' in state || 'selectedId' in state) selected = state.selected ?? state.selectedId ?? null;
+    if ('selectedPet' in state) selectedPet = state.selectedPet;
     if (state.economy) {
       floorId = state.economy.floor || 1;
       placed = state.economy.placed || {};
       moods = Object.fromEntries(Object.entries(state.economy.agents || {}).map(([id, value]) => [id, value.emotion]));
+      petList = (state.economy.pets || []).slice(0, state.economy.petCapacity ?? 1).filter(pet => speciesById[pet.species]);
       rebuild();
       const plan = floor.layout;
       ambient.setFurniture?.(Object.entries(placed).filter(([slot, id]) => furnitureById[id]?.use && plan.slots[slot])
@@ -725,8 +816,8 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     if (dead || !visible || document.hidden) return;
     if (still() && !effects.length) return;
     const busy = [...agents.values()].some(a => workingStates.has(a.status));
-    const moving = !still() && [...poses.values()].some(pose => pose.moving);
-    const lively = !still() && (acts.size || frame || busy);
+    const moving = !still() && [...poses.values(), ...petPoses.values()].some(pose => pose.moving);
+    const lively = !still() && (acts.size || frame || busy || petPoses.size);
     timer = setTimeout(() => { render(); schedule(); }, effects.length ? 60 : moving ? 80 : lively ? 150 : 500);
   }
   function refreshVisibility() { render(); schedule(); }
@@ -741,6 +832,8 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
   resize(); render(); schedule();
   return {
     update, setState: update, react, anchorOf: anchorCss, resetView,
+    // 陪玩 from the pet panel: the pet runs over to that member, who pets it.
+    callPet(uid, member) { petCalls.set(uid, member); render(); schedule(); },
     destroy() {
       dead = true; clearTimeout(timer); cancelAnimationFrame(raf); observer?.disconnect(); sizeObserver?.disconnect(); controls.remove();
       for (const [name, fn] of Object.entries(events)) canvas.removeEventListener(name, fn);

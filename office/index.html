@@ -51,6 +51,10 @@
           <p id="profile-routine" class="meta"></p>
           <div class="profile-economy" id="profile-economy"></div>
         </section>
+        <section class="panel pet-panel" id="pet-panel" aria-labelledby="pet-heading">
+          <header><h2 id="pet-heading">辦公室寵物</h2><span class="meta" id="pet-count"></span></header>
+          <div id="pet-panel-body"></div>
+        </section>
         <section class="team-section" aria-labelledby="team-heading"><div class="list-heading"><h2 id="team-heading">團隊成員</h2><span id="team-count" class="meta"></span></div><div class="teams" id="teams"></div></section>
       </div>
       <section class="panel history" id="history-view" hidden aria-labelledby="history-heading">
@@ -89,7 +93,7 @@
           <div class="shop-window"><canvas id="shop-office-preview" class="shop-office-preview" role="img" aria-label="目前的辦公室"></canvas><span class="floor-plaque" id="shop-floor-plaque"></span></div>
           <div class="shop-stats" id="shop-stats"></div>
         </div>
-        <div class="shop-tabs" role="tablist" aria-label="商店分類"><button type="button" data-shop-tab="items" class="on" aria-selected="true">道具</button><button type="button" data-shop-tab="furniture" aria-selected="false">家具</button><button type="button" data-shop-tab="perks" aria-selected="false">福利</button><button type="button" data-shop-tab="floors" aria-selected="false">樓層</button><button type="button" data-shop-tab="ledger" aria-selected="false">收支</button></div>
+        <div class="shop-tabs" role="tablist" aria-label="商店分類"><button type="button" data-shop-tab="items" class="on" aria-selected="true">道具</button><button type="button" data-shop-tab="furniture" aria-selected="false">家具</button><button type="button" data-shop-tab="perks" aria-selected="false">福利</button><button type="button" data-shop-tab="pets" aria-selected="false">寵物</button><button type="button" data-shop-tab="floors" aria-selected="false">樓層</button><button type="button" data-shop-tab="ledger" aria-selected="false">收支</button></div>
         <p class="shop-note" id="shop-note" role="status" hidden></p>
         <div class="shop-body" id="shop-body"></div>
       </section>

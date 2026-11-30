@@ -1,4 +1,5 @@
 // Shared rules for the office economy. The server owns the balance; the browser reads the same catalog.
+import { agePets, friendBonus, petCapacity, petRates } from './pets.js';
 
 export const STARTING_FUNDS = 800;
 // Funds earned for every percentage point of a provider's shortest usage window.
@@ -21,43 +22,43 @@ export const FAVORITE_BONUS = 1.6;
 export const floors = [
   {
     id: 1, name: '暖木工作室', style: 'Japandi 暖木', price: 0, income: 1, energy: 0, mood: 0, decay: 0, size: '14 × 11',
-    capacity: { small: 3, large: 0, wall: 1 },
+    pets: 1, capacity: { small: 3, large: 0, wall: 1 },
     blurb: '淺色橡木地板、亞麻沙發與滿室綠植。小團隊起家的地方，溫暖但很擠，只放得下三件小家具。',
     perk: '基準樓層'
   },
   {
     id: 2, name: '工業風 Loft', style: 'Industrial Loft', price: 6000, income: 1.2, energy: 2, mood: 0, decay: 0, size: '16 × 12',
-    capacity: { small: 5, large: 1, wall: 2 },
+    pets: 2, capacity: { small: 5, large: 1, wall: 2 },
     blurb: '紅磚牆、黑鐵格窗、清水模地板與裸露管線。終於有一塊空地，擺得下第一張雙人遊戲桌。',
     perk: '吧台常備咖啡：精力每小時 +2'
   },
   {
     id: 3, name: '中世紀摩登', style: 'Mid-century Modern', price: 18000, income: 1.45, energy: 1, mood: 2, decay: 0, size: '18 × 13',
-    capacity: { small: 6, large: 1, wall: 2 },
+    pets: 2, capacity: { small: 6, large: 1, wall: 2 },
     blurb: '柚木格柵、芥末黃牆面、磨石子地板，兩組各有工作室，中間是寬敞的交誼廳。',
     perk: '心情每小時 +2、精力 +1'
   },
   {
     id: 4, name: '霓虹遊戲基地', style: 'Neon Game Lab', price: 40000, income: 1.6, energy: 1, mood: 3, decay: 0.2, size: '20 × 14',
-    capacity: { small: 6, large: 2, wall: 2 },
+    pets: 3, capacity: { small: 6, large: 2, wall: 2 },
     blurb: '深色地坪、霓虹燈條和整片遊戲大廳。專為大型遊樂設施設計的一層，午休時間最熱鬧。',
     perk: '心情每小時 +3，心情衰退 −20%'
   },
   {
     id: 5, name: '森林中庭', style: 'Biophilic Atrium', price: 70000, income: 1.85, energy: 2, mood: 2, decay: 0.5, size: '20 × 14',
-    capacity: { small: 6, large: 2, wall: 2 },
+    pets: 3, capacity: { small: 6, large: 2, wall: 2 },
     blurb: '植生牆、天窗光束、石板步道與室內瀑布。親自然設計讓人自然放鬆。',
     perk: '心情衰退減半，心情與精力每小時 +2'
   },
   {
     id: 6, name: '天際頂樓', style: 'Skyline Penthouse', price: 120000, income: 2.2, energy: 3, mood: 4, decay: 0.5, size: '20 × 15',
-    capacity: { small: 7, large: 2, wall: 2 },
+    pets: 4, capacity: { small: 7, large: 2, wall: 2 },
     blurb: '整面落地窗俯瞰城市夜景，大理石地板、黃銅線條與水晶吊燈。',
     perk: '心情每小時 +4、精力 +3'
   },
   {
     id: 7, name: '空中園區', style: 'Sky Campus', price: 220000, income: 2.6, energy: 4, mood: 4, decay: 0.6, size: '24 × 17',
-    capacity: { small: 8, large: 3, wall: 3 },
+    pets: 5, capacity: { small: 8, large: 3, wall: 3 },
     blurb: '整層樓頂的園區：兩間工作坊、一座遊樂中庭和空中花園。所有設施都放得下。',
     perk: '收入最高，心情與精力每小時 +4，心情衰退 −60%'
   }
@@ -147,7 +148,7 @@ export const perks = [
   { id: 'flex', name: '彈性工時', price: 2000, floor: 1, energy: 2, desc: '想早點來或晚點走都可以。' },
   { id: 'snacks', name: '零食津貼', price: 3000, floor: 1, mood: 2, desc: '每週補滿一次零食櫃。' },
   { id: 'gym', name: '健身補助', price: 5000, floor: 2, energy: 2, mood: 1, desc: '健身房月費公司出一半。' },
-  { id: 'pet', name: '寵物友善', price: 6000, floor: 2, mood: 3, desc: '可以帶狗狗一起上班。' },
+  { id: 'pet', name: '寵物友善', price: 6000, floor: 2, mood: 3, desc: '多一個寵物名額，大家也能帶自己的狗狗來上班。' },
   { id: 'training', name: '學習基金', price: 8000, floor: 3, income: 0.05, desc: '每人每年一筆課程與書籍預算。' },
   { id: 'counsel', name: '心理諮商', price: 12000, floor: 3, mood: 1, decay: 0.2, desc: '每月一次免費諮商，壓力有地方放。' },
   { id: 'remote', name: '遠端工作日', price: 15000, floor: 5, energy: 3, mood: 2, desc: '每週五可以在家工作。' },
@@ -196,10 +197,11 @@ export function rates(state) {
   const floor = floorById[state.floor] || floors[0];
   const placed = [...placedFurniture(state), ...(state.perks || []).map(id => perkById[id]).filter(Boolean)];
   const sum = key => placed.reduce((total, entry) => total + (entry[key] || 0), 0);
+  const pets = petRates(state.pets, petCapacity(floor, state.perks));
   return {
-    mood: floor.mood + sum('mood'),
-    energy: floor.energy + sum('energy'),
-    decay: Math.min(0.8, floor.decay + sum('decay')),
+    mood: floor.mood + sum('mood') + pets.mood,
+    energy: floor.energy + sum('energy') + pets.energy,
+    decay: Math.min(0.8, floor.decay + sum('decay') + pets.decay),
     income: Math.round((floor.income + sum('income')) * 100) / 100
   };
 }
@@ -213,13 +215,14 @@ export function settle(agents, state, hours) {
   if (!(hours > 0)) return agents;
   const hoursUsed = Math.min(hours, 72);
   const rate = rates(state);
+  const friends = friendBonus(state.pets, petCapacity(floorById[state.floor] || floors[0], state.perks));
   const next = {};
   for (const id of staffIds) {
     const current = agents[id] || { mood: 60, energy: 70 };
     let mood = current.mood;
     if (mood > 60) mood = Math.max(60, mood - 4 * (1 - rate.decay) * hoursUsed);
     else mood = Math.min(60, mood + 2 * hoursUsed);
-    mood = clamp(mood + rate.mood * hoursUsed);
+    mood = clamp(mood + (rate.mood + (friends[id] || 0)) * hoursUsed);
     const energy = clamp(current.energy + (3 + rate.energy) * hoursUsed);
     next[id] = { mood: Math.round(mood * 10) / 10, energy: Math.round(energy * 10) / 10 };
   }
@@ -253,3 +256,7 @@ export function consumedSince(previous, window) {
   if (resetMoved || window.used < previous.used - 0.5) return { consumed: Math.min(100, window.used), meter };
   return { consumed: Math.min(100, Math.max(0, window.used - previous.used)), meter };
 }
+
+// Pets living in the office on the current floor.
+export const petsHere = state => petCapacity(floorById[state.floor] || floors[0], state.perks || []);
+export { agePets };

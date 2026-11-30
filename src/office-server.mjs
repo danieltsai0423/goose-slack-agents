@@ -29,7 +29,7 @@ const staticFiles = new Map([
   ['/folder-picker.js', ['folder-picker.js', 'text/javascript']],
   ['/access-mode.js', ['access-mode.js', 'text/javascript']],
   ['/subscription-usage.js', ['subscription-usage.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']], ['/shop.css', ['shop.css', 'text/css']],
-  ['/economy.js', ['economy.js', 'text/javascript']], ['/pixel-kit.js', ['pixel-kit.js', 'text/javascript']],
+  ['/economy.js', ['economy.js', 'text/javascript']], ['/pets.js', ['pets.js', 'text/javascript']], ['/pet-models.js', ['pet-models.js', 'text/javascript']], ['/pet-behavior.js', ['pet-behavior.js', 'text/javascript']], ['/pixel-kit.js', ['pixel-kit.js', 'text/javascript']],
   ['/furniture.js', ['furniture.js', 'text/javascript']], ['/iso.js', ['iso.js', 'text/javascript']],
   ['/iso-layouts.js', ['iso-layouts.js', 'text/javascript']], ['/iso-world.js', ['iso-world.js', 'text/javascript']],
   ['/iso-themes.js', ['iso-themes.js', 'text/javascript']], ['/iso-props.js', ['iso-props.js', 'text/javascript']],
@@ -164,12 +164,12 @@ export function createOfficeServer({
         if (searchParams.get('sync') === '1') await syncEconomy(); else syncEconomy();
         return respond(res, 200, economy.snapshot());
       }
-      const economyAction = req.method === 'POST' && /^\/api\/economy\/(buy|use|place|floor)$/.exec(path)?.[1];
+      const economyAction = req.method === 'POST' && /^\/api\/economy\/(buy|use|place|floor|pet)$/.exec(path)?.[1];
       if (economyAction) {
         if (origin !== 'http://' + host) throw problem(403, '請從本機辦公室頁面操作。');
         const body = await readPayload(req, 4096);
         const result = economyAction === 'buy' ? economy.buy(body) : economyAction === 'use' ? economy.use(body) :
-          economyAction === 'place' ? economy.place(body) : economy.moveTo(body);
+          economyAction === 'place' ? economy.place(body) : economyAction === 'pet' ? economy.pet(body) : economy.moveTo(body);
         return respond(res, 200, result);
       }
       if (req.method === 'GET' && path === '/api/knowledge') {

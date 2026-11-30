@@ -11,7 +11,8 @@
 :root[data-theme="light"] .shop-page {
   --s-card: #ffffff; --s-card-2: #f6faf4; --s-well: #e9f0e7; --s-edge: #b3c3b7; --s-bevel: #ffffffcc; --s-drop: #6d857333;
   --s-dash: #c5d3c8; --s-short: #b3402f;
-  --t-common: #6c7e86; --t-rare: #2a74c2; --t-epic: #8a4fd1; --t-legendary: #b07800;
+  /* Darker than the dark-theme tiers so the white tag text passes 4.5:1 (audit 003). */
+  --t-common: #566870; --t-rare: #2266b0; --t-epic: #7a3fc4; --t-legendary: #8a5d00;
 }
 
 .shop-page { min-width: 0; display: grid; align-content: start; gap: 16px; }
@@ -163,6 +164,7 @@
   position: absolute; top: 7px; left: 7px; padding: 0 6px; border-radius: 3px; font: 800 .64rem/1.6 var(--mono); letter-spacing: .08em;
   color: #0c1215; background: var(--tier); box-shadow: 0 2px 0 #00000055;
 }
+:root[data-theme="light"] .tier-tag { color: #fff; }
 .stock-badge, .kind-badge {
   position: absolute; top: 7px; right: 7px; padding: 0 7px; border-radius: 3px; border: 2px solid var(--s-edge);
   background: var(--s-card); color: var(--ink); font: 750 .7rem/1.5 var(--mono); box-shadow: 0 2px 0 #00000055;
@@ -387,4 +389,50 @@
   .ledger-total.rate { grid-column: 1 / -1; }
   .ledger-list li { grid-template-columns: 1fr auto; }
   .ledger-list time { grid-column: 1 / -1; }
+}
+
+/* ---------- Pets ---------- */
+.card-art.pet::before { bottom: 22px; width: 48%; }
+.pet-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+.pet-card {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 14px; padding: 12px; min-width: 0;
+  border: 2px solid var(--s-edge); border-radius: 8px; background: linear-gradient(180deg, var(--s-card-2), var(--s-card)); box-shadow: 0 4px 0 var(--s-drop);
+}
+.pet-card.boarded { filter: saturate(.5); }
+.pet-art { display: grid; place-items: center; align-self: start; height: 112px; border-radius: 6px; background: var(--s-well); border: 2px solid var(--s-edge); }
+.pet-info { display: grid; align-content: start; gap: 7px; min-width: 0; }
+.pet-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.pet-name { margin: 0; font-size: 1.08rem; font-weight: 780; overflow-wrap: anywhere; }
+.pet-head .mood-chip { align-self: center; }
+.pet-meters { display: grid; gap: 4px; }
+.pet-meter { display: grid; grid-template-columns: 3em minmax(0, 1fr) 2.5ch; align-items: center; gap: 8px; font-size: .78rem; color: var(--soft); }
+.pet-meter meter { width: 100%; height: 9px; }
+.pet-meter b { font: 650 .76rem var(--mono); color: var(--ink); text-align: right; }
+.pet-effect { margin: 0; font-size: .78rem; line-height: 1.5; }
+.pet-effect.warn, .pet-card .meta.warn { color: var(--s-short); }
+.pet-bonds { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.pet-bonds li { display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 8px; border-radius: 4px; background: var(--s-well); font-size: .76rem; }
+.pet-bonds li b { font-weight: 700; color: var(--soft); }
+.pet-bonds li.close b { color: var(--mood-good); }
+.pet-bonds li small { font: .7rem var(--mono); color: var(--soft); }
+.pet-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 2px dashed var(--s-dash); }
+.pet-play { display: flex; gap: 6px; min-width: 0; }
+.pet-play select, .pet-rename input {
+  min-height: 32px; min-width: 0; padding: 3px 8px; border: 2px solid var(--s-edge); border-radius: 5px; background: var(--s-well); color: var(--ink); font-size: .82rem;
+}
+.pet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.pet-rename { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.pet-rename label { display: grid; gap: 3px; font-size: .74rem; color: var(--soft); }
+.game-btn.danger { background: linear-gradient(#ff9c8f, #e0604f); color: #3a0a04; border-color: #7a2a20; }
+.game-btn.danger:hover:not(:disabled) { color: #3a0a04; }
+@media (max-width: 570px) {
+  .pet-card { grid-template-columns: 1fr; gap: 10px; padding: 10px; }
+  .pet-art { height: 100px; }
+  .pet-play { flex: 1 1 100%; }
+  .pet-play select { flex: 1; }
+  .pet-tools { margin-left: 0; }
+}
+/* Touch screens: no pet or catalog label under 12 px (audit 002 rule). */
+@media (pointer: coarse) {
+  .pet-bonds li, .pet-bonds li small, .pet-meter, .pet-meter b, .pet-effect, .kind-badge, .chip-count, .pet-row .pet-meter b { font-size: 12px; }
 }

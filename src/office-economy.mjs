@@ -3,6 +3,8 @@ import {
   FUNDS_PER_PERCENT, STARTING_FUNDS, consumedSince, emotionOf, floorById, floors, furnitureById, incomeMultiplier,
   firstFloorFor, fits, itemById, itemEffect, moraleMultiplier, perkById, rates, settle, slotById, slotsFor, staffIds, strain
 } from '../office/economy.js';
+import { agePets, petsHere } from '../office/economy.js';
+import { cleanName, defaultNames, FEED, PLAY, playEffect, speciesById } from '../office/pets.js';
 
 function problem(statusCode, message) { return Object.assign(new Error(message), { statusCode }); }
 const clamp = value => Math.round(Math.min(100, Math.max(0, value)) * 10) / 10;
@@ -28,7 +30,7 @@ function arrange(state) {
 function fresh(now) {
   return {
     version: 1, funds: STARTING_FUNDS, earned: 0, spent: 0, floor: 1, floorsOwned: [1],
-    inventory: {}, owned: [], perks: [], placed: {}, meters: {},
+    inventory: {}, owned: [], perks: [], placed: {}, meters: {}, pets: [], petSerial: 0,
     agents: Object.fromEntries(staffIds.map(id => [id, { mood: 64, energy: 78 }])),
     ledger: [{ at: now, kind: 'grant', amount: STARTING_FUNDS, note: '開業資金' }], settledAt: now
   };
@@ -46,6 +48,13 @@ function load(file, now) {
       owned: Array.isArray(data.owned) ? data.owned.filter(id => furnitureById[id]) : [],
       perks: Array.isArray(data.perks) ? data.perks.filter(id => perkById[id]) : [],
       floorsOwned: Array.isArray(data.floorsOwned) ? data.floorsOwned.filter(id => floorById[id]) : [1],
+      pets: Array.isArray(data.pets) ? data.pets.filter(pet => speciesById[pet?.species] && typeof pet.uid === 'string').map(pet => ({
+        uid: pet.uid, species: pet.species, name: cleanName(pet.name) || defaultNames[pet.species][0],
+        fullness: Number.isFinite(pet.fullness) ? pet.fullness : 80, happiness: Number.isFinite(pet.happiness) ? pet.happiness : 70,
+        bond: Object.fromEntries(Object.entries(pet.bond || {}).filter(([id, value]) => staffIds.includes(id) && Number.isFinite(value))),
+        playedAt: Number.isFinite(pet.playedAt) ? pet.playedAt : 0, adoptedAt: pet.adoptedAt || 0
+      })) : [],
+      petSerial: Number.isFinite(data.petSerial) ? data.petSerial : 0,
       // Older saves placed furniture in spots this floor may no longer have.
       placed: Object.fromEntries(Object.entries(data.placed || {}).filter(([slot, id]) => fits(furnitureById[id], slotById[slot]) &&
         slotsFor(floorById[data.floor] ? data.floor : 1).some(spot => spot.id === slot)))
@@ -70,7 +79,10 @@ export function openOfficeEconomy({ file = null, now = Date.now } = {}) {
   function tick() {
     const at = now();
     const hours = (at - (state.settledAt || at)) / 3600000;
-    if (hours > 0) state.agents = settle(state.agents, state, hours);
+    if (hours > 0) {
+      state.agents = settle(state.agents, state, hours);
+      state.pets = agePets(state.pets, petsHere(state), hours);
+    }
     state.settledAt = at;
   }
   function spend(price, note) {
@@ -86,7 +98,7 @@ export function openOfficeEconomy({ file = null, now = Date.now } = {}) {
       inventory: state.inventory, owned: state.owned, perks: state.perks, placed: state.placed, ledger: state.ledger.slice(0, 20),
       agents: Object.fromEntries(staffIds.map(id => [id, { ...state.agents[id], emotion: emotionOf(state.agents[id]) }])),
       morale: moraleMultiplier(state.agents), income: incomeMultiplier(state), rates: rates(state),
-      meters: state.meters, event
+      meters: state.meters, pets: state.pets, petCapacity: petsHere(state), event
     };
   }
 
@@ -157,6 +169,62 @@ export function openOfficeEconomy({ file = null, now = Date.now } = {}) {
       if (!state.inventory[id]) delete state.inventory[id];
       save();
       return view({ type: 'use', item: id, targets, effects });
+    },
+    // Pets: adopt, feed, play (with one member), rename or rehome. One endpoint, `op` picks the action.
+    pet({ op, species: kindId, uid, member, name } = {}) {
+      tick();
+      const at = now();
+      const find = () => {
+        const pet = state.pets.find(entry => entry.uid === uid);
+        if (!pet) throw problem(404, '找不到這隻寵物。');
+        return pet;
+      };
+      const resident = pet => state.pets.indexOf(pet) < petsHere(state);
+      let event = { type: 'pet', op, uid };
+      if (op === 'adopt') {
+        const kind = speciesById[kindId];
+        if (!kind) throw problem(400, '找不到這個品種。');
+        if (Math.max(...state.floorsOwned) < kind.floor) throw problem(409, `需要先解鎖 ${kind.floor}F。`);
+        if (state.pets.length >= petsHere(state)) throw problem(409, '這層樓的寵物名額已滿。搬到更大的樓層或實施寵物友善福利，就能多養一隻。');
+        spend(kind.price, '領養' + kind.name);
+        const used = new Set(state.pets.map(pet => pet.name));
+        const pick = defaultNames[kind.id].find(entry => !used.has(entry)) || defaultNames[kind.id][0] + (state.petSerial + 1);
+        state.petSerial += 1;
+        const pet = { uid: 'p' + state.petSerial, species: kind.id, name: cleanName(name) || pick, fullness: 80, happiness: 70, bond: {}, playedAt: 0, adoptedAt: at };
+        state.pets.push(pet);
+        event = { ...event, uid: pet.uid };
+      } else if (op === 'feed') {
+        const pet = find();
+        if (!resident(pet)) throw problem(409, '牠住在寵物旅館，搬到放得下的樓層再餵。');
+        if (pet.fullness >= 95) throw problem(409, `${pet.name}已經吃飽了。`);
+        spend(speciesById[pet.species].food, `${pet.name}的飼料`);
+        pet.fullness = clamp(pet.fullness + FEED.fullness);
+        pet.happiness = clamp(pet.happiness + FEED.happiness);
+      } else if (op === 'play') {
+        const pet = find();
+        if (!resident(pet)) throw problem(409, '牠住在寵物旅館，搬到放得下的樓層再陪牠玩。');
+        if (!staffIds.includes(member)) throw problem(400, '請選擇陪玩的成員。');
+        const wait = pet.playedAt + PLAY.cooldownMs - at;
+        if (wait > 0) throw problem(409, `${pet.name}剛玩過，${Math.ceil(wait / 60000)} 分鐘後再找牠。`);
+        if (state.agents[member].energy < -PLAY.energy) throw problem(409, '這位成員太累了，先休息一下再陪玩。');
+        const effect = playEffect(pet, member);
+        pet.happiness = clamp(pet.happiness + effect.happiness);
+        pet.bond[member] = Math.min(100, (pet.bond[member] || 0) + effect.bond);
+        pet.playedAt = at;
+        const current = state.agents[member];
+        state.agents[member] = { mood: clamp(current.mood + effect.mood), energy: clamp(current.energy + effect.energy) };
+        event = { ...event, member, effect };
+      } else if (op === 'rename') {
+        const pet = find();
+        const next = cleanName(name);
+        if (!next) throw problem(400, '名字不能是空的。');
+        pet.name = next;
+      } else if (op === 'rehome') {
+        const pet = find();
+        state.pets = state.pets.filter(entry => entry !== pet);
+      } else throw problem(400, '不支援這個寵物操作。');
+      save();
+      return view(event);
     },
     place({ furniture: id, slot } = {}) {
       tick();

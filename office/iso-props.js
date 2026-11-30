@@ -599,6 +599,9 @@ export function drawEmote(p, kind, x, y, tick) {
     dot(2, 0, '#5f8fd0', 3, 1); dot(5, 1, '#5f8fd0'); dot(4, 2, '#5f8fd0'); dot(3, 2, '#5f8fd0'); dot(3, 4, '#5f8fd0');
   } else if (kind === 'heart') {
     dot(1, 0, '#ff7a9a', 2, 1); dot(4, 0, '#ff7a9a', 2, 1); dot(0, 1, '#ff7a9a', 7, 1); dot(1, 2, '#ff7a9a', 5, 1); dot(2, 3, '#ff7a9a', 3, 1); dot(3, 4, '#ff7a9a');
+  } else if (kind === 'alert') {
+    // The goose's honk: a red exclamation mark.
+    dot(3, 0, '#d8443a', 1, 3); dot(2, 0, '#d8443a', 1, 2); dot(4, 0, '#d8443a', 1, 2); dot(3, 4, '#d8443a');
   } else if (kind === 'coffee') {
     dot(1, 1, '#f2eadb', 4, 3); dot(1, 1, '#8a5a3a', 4, 1); dot(5, 2, '#f2eadb'); if (tick % 2) dot(2, 0, '#c8c0b0'); else dot(3, 0, '#c8c0b0');
   }
