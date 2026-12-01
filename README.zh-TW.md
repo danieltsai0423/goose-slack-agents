@@ -9,7 +9,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-b5dc83) ![Node.js 24+](https://img.shields.io/badge/node-%E2%89%A524-91b8ef)
 
-![4F 霓虹遊戲基地：員工在座位間走動、聊天、打空氣曲棍球](docs/images/office.gif)
+![4F 霓虹遊戲基地：員工工作、聊天，辦公室的貓、柯基、大白鵝和鴨子到處走動、被摸](docs/images/office.gif)
 
 </div>
 
@@ -85,7 +85,7 @@ npm run smoke -- claude
 
 ## 使用辦公室
 
-![霓虹遊戲基地樓層的辦公室畫面，右側是任務交辦台](docs/images/office-zh.png)
+![霓虹遊戲基地樓層的辦公室畫面，地圖下方是寵物面板，右側是任務交辦台](docs/images/office-zh.png)
 
 1. **選擇收件主管**：在交辦台選 Claude、Codex 或雙主管，再選模型與推理強度，瀏覽器會記住你的選擇。預設是 Opus 5.5 · Medium 與 GPT-6.2 Sol · XHigh（未登入原生 Codex CLI 時改用 High）。
 2. **選擇資料夾與權限**：在左下角設定。「僅對話」不使用工具，「工作區」只在專案資料夾內動作，「完整存取權」可存取網路與電腦上的任何檔案。
@@ -133,6 +133,8 @@ npm run smoke -- claude
 | 5F 森林中庭 | 20 × 14 | 6 / 2 / 2 |
 | 6F 天際頂樓 | 20 × 15 | 7 / 2 / 2 |
 | 7F 空中園區 | 24 × 17 | 8 / 3 / 3 |
+
+![商店的寵物分頁：四隻寵物的飽足、開心、親密度與餵食、陪玩按鈕，下方是領養目錄](docs/images/shop-pets-zh.png)
 
 起始的工作室放不下 2×2 的大型設施。放不下的家具會先收進倉庫，搬上更大的樓層時自動擺出來。資金與心情存在 `.data/office-economy.json`。
 

@@ -9,7 +9,7 @@ English · [繁體中文](README.zh-TW.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-b5dc83) ![Node.js 24+](https://img.shields.io/badge/node-%E2%89%A524-91b8ef)
 
-![The office on 4F, the Neon Game Lab: staff walk between desks, chat and play air hockey](docs/images/office.gif)
+![The office on 4F, the Neon Game Lab: staff work and chat while the office cat, corgi, goose and duck wander and get petted](docs/images/office.gif)
 
 </div>
 
@@ -85,7 +85,7 @@ npm run smoke -- claude
 
 ## Using the office
 
-![Office view on the Neon Game Lab floor with the task desk on the right](docs/images/office-en.png)
+![Office view on the Neon Game Lab floor with the pets panel under the map and the task desk on the right](docs/images/office-en.png)
 
 1. **Pick who gets the task** on the task desk: Claude, Codex, or both leads. Choose a model and reasoning effort; the browser remembers your choice. Defaults are Opus 5.5 · Medium and GPT-6.2 Sol · XHigh (High if the native Codex CLI isn't signed in).
 2. **Choose a folder and permission** at the bottom left. *Chat only* uses no tools; *Workspace* works inside the project folder; *Full access* can reach the network and any file on your computer.
@@ -133,6 +133,8 @@ The **Shop** has five sections:
 | 5F Forest Atrium | 20 × 14 | 6 / 2 / 2 |
 | 6F Skyline Penthouse | 20 × 15 | 7 / 2 / 2 |
 | 7F Sky Campus | 24 × 17 | 8 / 3 / 3 |
+
+![The shop's pets tab: four pets with their fed and happy meters, bonds and feed / play buttons, and the adoption catalog below](docs/images/shop-pets-zh.png)
 
 The starting studio has no room for 2×2 games. Anything that doesn't fit waits in storage and is unpacked automatically when you move up. Funds and moods are kept in `.data/office-economy.json`.
 
