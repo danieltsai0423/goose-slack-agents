@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layouts } from '../office/iso-layouts.js';
-import { destinations, planFloor } from '../office/iso-world.js';
+import { destinations, planFloor, standingSpots } from '../office/iso-world.js';
 import { floors, furniture, slotsFor } from '../office/economy.js';
 import { personalities } from '../office/life.js';
 
@@ -31,6 +31,27 @@ for (const id of Object.keys(layouts).map(Number)) {
     }
   });
 }
+
+test('people in a conversation never share a tile, even when their usual spots are taken', () => {
+  for (const id of Object.keys(layouts).map(Number)) {
+    const plan = planFloor(id, {});
+    const { loungeLeft, loungeRight } = plan.layout.places;
+    const key = ([x, y]) => x + ',' + y;
+    const usual = standingSpots(plan, [['a', loungeLeft], ['b', loungeRight]]);
+    assert.deepEqual([...usual.values()].map(spot => spot[3]), [false, false], `floor ${id}: free spots are used as they are`);
+    const avoid = new Set([key(loungeLeft), key(loungeRight)]);
+    // Taken lounge, and two people who want the very same tile.
+    for (const wanted of [[['a', loungeLeft], ['b', loungeRight]], [['a', loungeLeft], ['b', loungeLeft]]]) {
+      const spots = [...standingSpots(plan, wanted, avoid).values()];
+      assert.equal(spots.length, 2);
+      assert.notEqual(key(spots[0]), key(spots[1]));
+      for (const spot of spots) {
+        assert.ok(!avoid.has(key(spot)) && !plan.grid.isBlocked(spot[0], spot[1]) && spot[3], `floor ${id}: ${spot}`);
+        assert.ok(plan.grid.path(plan.seats.claude.tile, spot.slice(0, 2)), `floor ${id}: cannot reach ${spot}`);
+      }
+    }
+  }
+});
 
 test('floors grow bigger and roomier going up, and every facility fits somewhere', () => {
   const area = id => layouts[id].w * layouts[id].h;

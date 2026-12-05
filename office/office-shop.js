@@ -211,6 +211,8 @@ export function mountOfficeShop({ el, getSelected, getStaff, onChange, onReact, 
   function setNote(text, tone = '') {
     clearTimeout(noteTimer);
     if (text && tone === 'ok') { toast(text, { tone: 'ok' }); note.hidden = true; return; }
+    // The note lives on the shop page, so an action from the office shows its error as a toast instead.
+    if (text && tone === 'error' && !visible()) { toast(text, { tone: 'error' }); return; }
     note.textContent = text || ''; note.dataset.tone = tone; note.hidden = !text;
   }
   const nameOf = id => getStaff().find(person => person.id === id)?.name || id;
@@ -287,6 +289,7 @@ export function mountOfficeShop({ el, getSelected, getStaff, onChange, onReact, 
 
   async function act(action, payload) {
     if (busy) return null;
+    const refocus = keepFocus();
     busy = true;
     try {
       const response = await fetch('/api/economy/' + action, {
@@ -297,7 +300,25 @@ export function mountOfficeShop({ el, getSelected, getStaff, onChange, onReact, 
       apply(data);
       return data;
     } catch { setNote('無法連線到辦公室服務。', 'error'); return null; }
-    finally { busy = false; if (visible()) render(); }
+    finally { busy = false; if (visible()) { render(); refocus(); } }
+  }
+  // Rebuilding the cards drops keyboard focus; put it back on the same control, or on the open tab if that is gone.
+  function keepFocus() {
+    const card = body.contains(document.activeElement) && document.activeElement.closest('[data-key]');
+    if (!card) return () => {};
+    const controls = node => [...node.querySelectorAll('button, select, input')];
+    const key = card.dataset.key, index = controls(card).indexOf(document.activeElement);
+    return () => {
+      const again = body.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      const list = again ? controls(again) : [];
+      const target = list[index] && !list[index].disabled ? list[index] : list.find(node => !node.disabled);
+      (target || tabs.find(node => node.classList.contains('on')))?.focus({ preventScroll: true });
+    };
+  }
+  function stopRenaming(uid) {
+    renaming = null;
+    render();
+    body.querySelector(`[data-key="${CSS.escape('pet:' + uid)}"] .pet-tools button`)?.focus({ preventScroll: true });
   }
   // A coin flies from the card to the funds counter, which then rolls down to the new balance.
   function coinFly(from) {
@@ -665,13 +686,13 @@ export function mountOfficeShop({ el, getSelected, getStaff, onChange, onReact, 
       input.value = pet.name; input.maxLength = 12; input.required = true; input.autocomplete = 'off';
       label.append(input);
       const save = button('儲存', null, { tone: 'use' }); save.type = 'submit';
-      const cancel = button('取消', () => { renaming = null; render(); }, { tone: 'ghost' });
+      const cancel = button('取消', () => stopRenaming(pet.uid),{ tone: 'ghost' });
       form.onsubmit = async event => {
         event.preventDefault();
         const data = await act('pet', { op: 'rename', uid: pet.uid, name: input.value });
-        if (data) { renaming = null; setNote(`改名為「${input.value.trim()}」。`, 'ok'); render(); }
+        if (data) { setNote(`改名為「${input.value.trim()}」。`, 'ok'); stopRenaming(pet.uid); }
       };
-      form.onkeydown = event => { if (event.key === 'Escape') { renaming = null; render(); } };
+      form.onkeydown = event => { if (event.key === 'Escape') stopRenaming(pet.uid); };
       form.append(label, save, cancel);
       info.append(form);
       queueMicrotask(() => { input.focus(); input.select(); });

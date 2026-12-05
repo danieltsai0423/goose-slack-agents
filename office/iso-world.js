@@ -41,6 +41,37 @@ export function planFloor(id, placed = {}) {
   return { id: layouts[id] ? id : 1, layout, grid, seats, props, furniture, roomAt, issues };
 }
 
+// The nearest walkable tile to `tile` that is not in `avoid` ('x,y' keys) and not a desk seat; `tile` itself if it is free.
+export function freeNear(plan, tile, avoid = new Set()) {
+  const { grid } = plan;
+  const seats = new Set(Object.values(plan.seats).map(seat => seat.tile.join(',')));
+  const queue = [[tile[0], tile[1]]], seen = new Set([tile[0] + ',' + tile[1]]);
+  while (queue.length) {
+    const [x, y] = queue.shift();
+    if (!avoid.has(x + ',' + y) && !seats.has(x + ',' + y)) return [x, y];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, key = nx + ',' + ny;
+      if (seen.has(key) || grid.isBlocked(nx, ny) || grid.walled(x, y, nx, ny)) continue;
+      seen.add(key);
+      queue.push([nx, ny]);
+    }
+  }
+  return null;
+}
+
+// One tile per person, none shared and none in `avoid`. wanted: [id, [x, y, facing]]. Gives Map id → [x, y, facing, moved],
+// where moved says the wanted tile was taken. Anyone with nowhere to stand is left out (they stay at their desk).
+export function standingSpots(plan, wanted, avoid = new Set()) {
+  const used = new Set(avoid), spots = new Map();
+  for (const [id, [x, y, facing]] of wanted) {
+    const at = freeNear(plan, [x, y], used);
+    if (!at) continue;
+    used.add(at.join(','));
+    spots.set(id, [at[0], at[1], facing, at[0] !== x || at[1] !== y]);
+  }
+  return spots;
+}
+
 // Every spot a character may need to reach, for validation and for the scene's route cache.
 export function destinations(plan) {
   const { layout } = plan;

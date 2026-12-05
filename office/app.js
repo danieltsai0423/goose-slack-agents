@@ -273,7 +273,10 @@ function renderPets() {
   if(key===previousPets)return;
   previousPets=key;
   $('pet-count').textContent=economy?here.length+' / '+economy.petCapacity+' 隻':'';
+  // Keep keyboard focus on the same button when the rows are rebuilt.
+  const buttons=()=>[...$('pet-panel-body').querySelectorAll('button')], focused=buttons().indexOf(document.activeElement);
   $('pet-panel-body').replaceChildren(shop.petPanel(selectedPet));
+  if(focused>=0)(buttons().slice(focused).find(node=>!node.disabled)||buttons().at(-1))?.focus({preventScroll:true});
 }
 function selectPet(uid) {
   selectedPet=selectedPet===uid?null:uid;

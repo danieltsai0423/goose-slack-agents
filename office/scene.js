@@ -14,7 +14,7 @@ import { createOfficeLife } from './life.js';
 import { furnitureById, itemById } from './economy.js';
 import { drawBurst, drawItem } from './furniture.js';
 import { blitWall, createProjection, isoPainter, rasterFloor } from './iso.js';
-import { planFloor } from './iso-world.js';
+import { planFloor, standingSpots } from './iso-world.js';
 import { materials, paintWall, setSky, themes } from './iso-themes.js';
 import { drawCharacter, drawChair, drawDesk, drawEmote, furnitureIso, props as propDrawers, setSeason, shade, tone } from './iso-props.js';
 
@@ -402,36 +402,13 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     }
     return out;
   }
-  // The nearest open tile to `tile` that is not in `avoid` (the tile itself if it is free).
-  function freeNear(tile, avoid) {
-    const { grid } = floor.plan, seats = seatTiles();
-    const queue = [[tile[0], tile[1], 0]], seen = new Set([tileId(tile)]);
-    while (queue.length) {
-      const [x, y, depth] = queue.shift();
-      if (!avoid.has(x + ',' + y) && (depth === 0 || (!grid.isBlocked(x, y) && !seats.has(x + ',' + y)))) return [x, y];
-      if (depth >= 4) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (seen.has(nx + ',' + ny) || grid.isBlocked(nx, ny) || grid.walled(x, y, nx, ny)) continue;
-        seen.add(nx + ',' + ny);
-        queue.push([nx, ny, depth + 1]);
-      }
-    }
-    return tile;
-  }
   // Fixed when a scene starts, so the spots don't jump around while people talk.
   let lifeSpots = { id: null, tiles: new Map() };
   function lifeSpotsFor(life) {
     if (!life) return new Map();
     if (lifeSpots.id === life.id) return lifeSpots.tiles;
-    const avoid = errandTiles(), tiles = new Map();
-    life.actors.forEach((id, index) => {
-      const base = placeTile(life.place, index);
-      if (!base) return;
-      const at = freeNear(base, avoid);
-      avoid.add(tileId(at));
-      tiles.set(id, [at[0], at[1], base[2]]);
-    });
+    const wanted = life.actors.map((id, index) => [id, placeTile(life.place, index)]).filter(([, tile]) => tile);
+    const tiles = standingSpots(floor.plan, wanted, errandTiles());
     lifeSpots = { id: life.id, tiles };
     return tiles;
   }
@@ -447,6 +424,8 @@ export function createOfficeScene(canvas, { onSelect = () => {}, onLife = () => 
     const slot = life.place?.startsWith('slot:') ? life.place.slice(5) : null;
     if (slot) {
       const spec = activities[placed[slot]] || { action: 'look' };
+      // Someone else is already using it: stand by and watch instead of climbing on top of them.
+      if (place[3]) return { x: end[0], y: end[1], facing: place[2] || 'sw', action: 'look' };
       if (spec.onto) {
         const [ax, ay] = floor.layout.slots[slot].at;
         return { x: ax + 0.5, y: ay + 0.55, facing: spec.facing || place[2] || 'sw', action: spec.action, z: spec.z, prop: spec.prop };

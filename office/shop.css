@@ -434,5 +434,6 @@
 }
 /* Touch screens: no pet or catalog label under 12 px (audit 002 rule). */
 @media (pointer: coarse) {
-  .pet-bonds li, .pet-bonds li small, .pet-meter, .pet-meter b, .pet-effect, .kind-badge, .chip-count, .pet-row .pet-meter b { font-size: 12px; }
+  .pet-bonds li, .pet-bonds li small, .pet-meter, .pet-meter b, .pet-effect, .kind-badge, .chip-count, .pet-rename label { font-size: 12px; }
+  #pet-panel .pet-meter, #pet-panel .pet-meter b { font-size: 12px; }
 }
