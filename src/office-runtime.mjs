@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { executionDir } from './config.mjs';
 import { normalizeOfficeModels } from './office-models.mjs';
 import { attachmentLimit, attachmentTotalBytes } from '../office/attachment-types.js';
 import { openOfficeHistory } from './office-history.mjs';
@@ -31,6 +32,14 @@ const hostTask = task => taskAccess(task) !== 'chat';
 // Workspace tasks from both managers share one folder and take turns. Full-access
 // tasks run in parallel across managers, each on its own; the owner accepted that.
 const sharedHostTask = task => taskAccess(task) === 'workspace';
+function workspacePath(task) {
+  const folder = task.workDir ?? executionDir;
+  try { return realpathSync.native(folder); } catch { return resolve(folder); }
+}
+function containsFolder(parent, folder) {
+  const path = relative(parent, folder);
+  return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+}
 const interrupted = '辦公室服務已中斷，這次工作未確認完成。可以在討論串中重新交辦。';
 const stageLabels = { coordinate: '協商分工', plan: '評估交辦', self: '親自處理', delegate: '執行分派任務', review: '審閱成果' };
 const failures = {
@@ -100,7 +109,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
         createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, model TEXT, effort TEXT, UNIQUE(clientId, manager)
       );
       CREATE INDEX IF NOT EXISTS tasks_thread ON tasks(threadId);
-      CREATE INDEX IF NOT EXISTS tasks_queue ON tasks(manager,status);
+      CREATE INDEX IF NOT EXISTS tasks_session_queue ON tasks(threadId,status);
       CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY, threadId TEXT NOT NULL, taskId TEXT NOT NULL REFERENCES tasks(id),
         manager TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL
@@ -138,8 +147,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
   }
   const active = new Map();
   const drafts = new Map();
-  const providerTail = new Map();
-  let hostTail = Promise.resolve();
+  const workspaceJobs = new Map();
   const discussions = new Map();
   let closing = false;
   let closed = false;
@@ -206,14 +214,6 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       signal.addEventListener('abort', abort, { once: true });
       promise.then(value => { done(); resolve(value); });
     });
-  }
-
-  function withProvider(id, invoke) {
-    const work = (providerTail.get(id) ?? Promise.resolve()).then(invoke);
-    const settled = work.catch(() => {});
-    providerTail.set(id, settled);
-    settled.then(() => { if (providerTail.get(id) === settled) providerTail.delete(id); });
-    return work;
   }
 
   function context(task, includeCurrent = true) {
@@ -315,10 +315,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       }
       return settled(clientId) ?? final;
     }
-    function turn(stage, actor, instructions, assignment, prerequisiteResults, onBegin) {
-      return withProvider(actor.manager, () => runTurn(stage, actor, instructions, assignment, prerequisiteResults, onBegin));
-    }
-    async function runTurn(stage, actor, instructions, assignment, prerequisiteResults, onBegin) {
+    async function turn(stage, actor, instructions, assignment, prerequisiteResults, onBegin) {
       signal.throwIfAborted();
       onBegin?.();
       const files = artifactDir ? join(artifactDir, task.id) : undefined;
@@ -514,30 +511,39 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     invalidate();
   }
 
-  function schedule(manager) {
-    if (closing || active.has(manager)) return;
+  function runWorkspaceJob(job, signal) {
+    const folder = workspacePath(job);
+    const prior = [...workspaceJobs.values()]
+      .filter(entry => containsFolder(entry.folder, folder) || containsFolder(folder, entry.folder));
+    const promise = Promise.allSettled(prior.map(entry => entry.promise)).then(() => {
+      if (!closing) return processTask(job, signal);
+    }).finally(() => workspaceJobs.delete(job.id));
+    workspaceJobs.set(job.id, { folder, promise });
+    return promise;
+  }
+
+  const nextBatch = db.prepare(`
+    SELECT ${taskColumns} FROM tasks WHERE clientId=(
+      SELECT clientId FROM tasks WHERE threadId=? AND status='queued' ORDER BY rowid LIMIT 1
+    ) AND status='queued' ORDER BY rowid
+  `);
+  function schedule(threadId) {
+    if (closing || active.has(threadId)) return;
     const controller = new AbortController();
     const promise = Promise.resolve().then(async () => {
       while (!closing) {
-        const job = db.prepare('SELECT ' + taskColumns + " FROM tasks WHERE manager=? AND status='queued' ORDER BY rowid LIMIT 1").get(manager);
-        if (!job) return;
-        if (sharedHostTask(job)) {
-          // Both providers share GOOSE_WORK_DIR. A second host task must see the
-          // result of the first before it begins making changes.
-          const execution = hostTail.then(() => {
-            if (!closing) return processTask(job, controller.signal);
-          });
-          hostTail = execution.catch(() => {});
-          await execution;
-        } else {
-          await processTask(job, controller.signal);
-        }
+        // Follow-ups wait for all leads on the preceding request in this thread.
+        const jobs = nextBatch.all(threadId);
+        if (!jobs.length) return;
+        await Promise.all(jobs.map(job => sharedHostTask(job)
+          ? runWorkspaceJob(job, controller.signal)
+          : processTask(job, controller.signal)));
       }
     }).finally(() => {
-      active.delete(manager);
-      if (!closing && db.prepare("SELECT 1 FROM tasks WHERE manager=? AND status='queued' LIMIT 1").get(manager)) schedule(manager);
+      active.delete(threadId);
+      if (!closing && nextBatch.get(threadId)) schedule(threadId);
     });
-    active.set(manager, { controller, promise });
+    active.set(threadId, { controller, promise });
   }
 
   const findClient = db.prepare('SELECT * FROM requests WHERE clientId=?');
@@ -597,7 +603,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       if (steps) workflows.save(ids[0], steps, now);
       return { threadId: thread, tasks: clientTasks.all(clientId) };
     });
-    for (const target of targets) schedule(target);
+    schedule(result.threadId);
     invalidate();
     onChange();
     return result;
@@ -621,7 +627,7 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
       updateTask.run('queued', null, new Date().toISOString(), taskId);
       return byTask.get(taskId);
     });
-    schedule(task.manager);
+    schedule(task.threadId);
     invalidate();
     onChange();
     return task;
@@ -633,7 +639,9 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     if (workflows.has(task.id)) recoverWorkflow(task);
     else change(task, 'failed', { text: interrupted });
   }
-  for (const manager of managers) schedule(manager);
+  for (const { threadId } of db.prepare("SELECT DISTINCT threadId FROM tasks WHERE status='queued' ORDER BY rowid").all()) {
+    schedule(threadId);
+  }
 
   return {
     submitMany,
@@ -682,10 +690,10 @@ export function createOfficeRuntime({ file, runAgent, artifactDir, timeoutMs = 1
     });
     const activities = db.prepare('SELECT * FROM activities ORDER BY id').all();
     const live = tasks.filter((task) => liveStates.has(task.status));
-    const currentWorkers = new Map(workflows.running().map(step => [step.worker, step.taskId]));
+    const currentWorkers = new Set(workflows.running().map(step => step.worker + ':' + step.taskId));
     const employees = officeStaff.map((employee) => {
       const task = live.find((task) => employee.kind === 'manager'
-        ? task.manager === employee.id : currentWorkers.get(employee.id) === task.id ||
+        ? task.manager === employee.id : currentWorkers.has(employee.id + ':' + task.id) ||
           (task.workerId === employee.id && task.status === 'delegated'));
       const status = task && employee.kind === 'worker' ? 'working' : task?.status || 'idle';
       return { ...employee, status, taskId: task?.id ?? null };

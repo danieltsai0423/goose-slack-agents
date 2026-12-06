@@ -17,6 +17,8 @@ import { createOfficeUsage } from './office-usage.mjs';
 import { openOfficeFolders } from './office-folders.mjs';
 import { openOfficeEconomy } from './office-economy.mjs';
 import { attachmentRequestBytes, readOfficeAttachments, serveOfficeAttachment } from './office-attachments.mjs';
+import { problem, readPayload, respond } from './office-http.mjs';
+import { createOfficeLineServer, readOfficeLineConfig } from './office-line.mjs';
 
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
@@ -43,28 +45,6 @@ for (const dir of ['sprites/items']) {
     for (const name of readdirSync(join(projectDir, 'office', dir))) if (/^[a-z-]+\.png$/.test(name)) staticFiles.set(`/${dir}/${name}`, [`${dir}/${name}`, 'image/png']);
   } catch { /* No sprites in this checkout. */ }
 }
-function problem(statusCode, message) { return Object.assign(new Error(message), { statusCode }); }
-function respond(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(data));
-}
-async function readPayload(req, limit = 48000) {
-  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) throw problem(415, '請使用 JSON 交辦任務。');
-  if (Number(req.headers['content-length']) > limit) throw problem(413, '訊息或附件過大。');
-  const parts = [];
-  let size = 0;
-  for await (const part of req) {
-    size += part.length;
-    if (size > limit) throw problem(413, '訊息或附件過大。');
-    parts.push(part);
-  }
-  try {
-    const data = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
-    return data;
-  } catch { throw problem(400, '訊息格式錯誤。'); }
-}
-
 export function createOfficeServer({
   runtime, backend, onboarding, slackHistory, artifactDir, folders, usage = createOfficeUsage(),
   economy = openOfficeEconomy(), economySyncMs = 300000, now = Date.now, settings = null
@@ -242,6 +222,8 @@ export function createOfficeServer({
 async function start() {
   const port = Number(process.env.OFFICE_PORT || 4178);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('OFFICE_PORT 必須是有效的連接埠。');
+  const lineConfig = readOfficeLineConfig();
+  if (lineConfig?.port === port) throw new Error('OFFICE_LINE_PORT 必須和 OFFICE_PORT 不同。');
   const dir = resolve(projectDir, process.env.STATE_DIR || '.data');
   const artifactDir = join(dir, 'office-files');
   const seconds = Number(process.env.GOOSE_TURN_TIMEOUT_SECONDS || 180);
@@ -271,23 +253,34 @@ async function start() {
   });
   // Reserve the listening address before starting durable queue recovery.
   let runtime;
-  const server = createOfficeServer({ runtime: {
+  const officeRuntime = {
     snapshot: () => runtime.snapshot(), getTask: id => runtime.getTask(id),
     getAttachment: id => runtime.getAttachment(id), submitMany: spec => runtime.submitMany(spec),
     searchHistory: query => runtime.searchHistory(query), listKnowledge: (...args) => runtime.listKnowledge(...args),
     proposeKnowledge: input => runtime.proposeKnowledge(input), reviewKnowledge: (...args) => runtime.reviewKnowledge(...args),
     listWorkflows: thread => runtime.listWorkflows(thread), workflowTeams: id => runtime.workflowTeams(id),
     retryWorkflow: id => runtime.retryWorkflow(id)
-  }, backend, onboarding, slackHistory: history, artifactDir,
+  };
+  const economy = openOfficeEconomy({ file: join(dir, 'office-economy.json') });
+  const server = createOfficeServer({ runtime: officeRuntime, backend, onboarding, slackHistory: history, artifactDir,
   folders: openOfficeFolders({ file: join(dir, 'office-folders.json'), defaultDir: executionDir }),
-  economy: openOfficeEconomy({ file: join(dir, 'office-economy.json') }), economySyncMs: syncSeconds * 1000, settings: officeSettings });
-  await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
+  economy, economySyncMs: syncSeconds * 1000, settings: officeSettings });
+  const line = lineConfig && createOfficeLineServer({ config: lineConfig, runtime: officeRuntime, backend, economy, artifactDir });
+  const listen = (httpServer, listenPort) => new Promise((ok, fail) => {
+    httpServer.once('error', fail).listen(listenPort, '127.0.0.1', () => {
+      httpServer.off('error', fail);
+      ok();
+    });
+  });
   try {
+    await listen(server, port);
+    if (line) await listen(line, lineConfig.port);
     runtime = createOfficeRuntime({ file: join(dir, 'office.sqlite'), runAgent: runOfficeAgent, timeoutMs: seconds * 1000, hostTimeoutMs: hostSeconds * 1000, artifactDir });
-  } catch (error) { server.close(); throw error; }
+  } catch (error) { server.close(); line?.close(); history.close(); throw error; }
   backend();
   console.log(`Goose 數位辦公室 http://127.0.0.1:${port}/`);
-  const shutdown = async () => { server.close(); await onboarding.close(); await runtime.close(); history.close(); };
+  if (line) console.log(`Goose Office LINE ${lineConfig.origin} → 127.0.0.1:${lineConfig.port}`);
+  const shutdown = async () => { server.close(); line?.close(); await onboarding.close(); await runtime.close(); history.close(); };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 }

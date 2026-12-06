@@ -25,6 +25,7 @@ An optional **Slack bridge** puts the same two agents in a private Slack channel
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Using the office](#using-the-office)
+- [Private LINE mobile app](#private-line-mobile-app)
 - [The office game](#the-office-game)
 - [Settings](#settings)
 - [Slack bridge](#slack-bridge)
@@ -90,6 +91,7 @@ npm run smoke -- claude
 1. **Pick who gets the task** on the task desk: Claude, Codex, or both leads. Choose a model and reasoning effort; the browser remembers your choice. Defaults are Opus 5.5 · Medium and GPT-6.2 Sol · XHigh (High if the native Codex CLI isn't signed in).
 2. **Choose a folder and permission** at the bottom left. *Chat only* uses no tools; *Workspace* works inside the project folder; *Full access* can reach the network and any file on your computer.
 3. **Send it.** Leads decide whether to answer directly or delegate. The work log shows each turn, tool use and timing while it runs. Ask follow-ups in the same thread.
+4. **Switch sessions.** Use the compose button at the top right to open another session and the left and right arrows to switch. Separate sessions can run at the same time, even with the same lead. Follow-ups in one session run in order. Tasks in *Workspace* mode take turns when their project folders overlap.
 
 More tools on the task desk:
 
@@ -103,6 +105,16 @@ Agents' replies support Markdown, including bold text, lists, tables, links and 
 
 > [!IMPORTANT]
 > Claude and Goose runs have no sandbox: *Workspace* limits them only through instructions. The native Codex CLI uses its `workspace-write` and `danger-full-access` sandboxes. Use *Full access* only for tasks you trust.
+
+## Private LINE mobile app
+
+The LINE entry point uses the same conversations and queue as the desktop. It supports opening and switching sessions, submitting and following up in chat-only mode, viewing progress and downloading existing artifacts, and opening the read-only pixel office. Your Windows host runs the agents, so an accepted task keeps running if you close LINE.
+
+1. In [LINE Developers Console](https://developers.line.biz/console/), use the **Developing** environment of a LINE MINI App, or add a **Full** LIFF app to a LINE Login channel in **Developing** status. Enable the `openid` scope and register the root of your HTTPS domain as the Endpoint URL. [MINI App Console guide](https://developers.line.biz/en/docs/line-mini-app/discover/console-guide/) · [LIFF registration](https://developers.line.biz/en/docs/liff/registering-liff-apps/)
+2. In the project's `.env`, set `OFFICE_LINE_ORIGIN` to that HTTPS origin, `OFFICE_LINE_LIFF_ID` and `OFFICE_LINE_CHANNEL_ID` to the values for that environment, and `OFFICE_LINE_OWNER_ID` to **Your user ID** shown in the Console. Use the `U…` value issued for the same provider. `OFFICE_LINE_PORT` defaults to `4179`. [LINE user IDs](https://developers.line.biz/en/docs/messaging-api/getting-user-ids/)
+3. Restart `npm run office`. Point your HTTPS reverse proxy or tunnel at `http://127.0.0.1:4179` and preserve the public Host header. Keep the desktop port `4178` local. Open the **Developing URL** published by the Console in LINE with the authorized account. [HTTPS development guide](https://developers.line.biz/en/tips/2026/10/15/configure-the-liff-development-environment/)
+
+The mobile listener verifies the LINE token with LINE before issuing its own session. It requires the configured owner for task data and downloads. Workspace operations, Slack data and desktop settings are available on the local desktop port.
 
 ## The office game
 

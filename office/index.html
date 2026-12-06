@@ -102,6 +102,12 @@
           <div class="panel-title"><span class="section-icon chat-icon"><i data-icon="chat"></i></span><h2 id="chat-heading" tabindex="-1">任務交辦台</h2></div>
           <div class="chat-head-actions">
             <button type="button" id="chat-board" class="small-action" hidden>查看分工</button>
+            <div class="session-switcher" id="session-switcher" role="group" aria-label="工作階段切換">
+              <button type="button" id="session-prev" class="icon-button" aria-label="上一個工作階段" title="上一個工作階段" disabled><i data-icon="left"></i></button>
+              <span class="session-count" id="session-count" aria-hidden="true"></span>
+              <span class="sr-only" id="session-position" role="status"></span>
+              <button type="button" id="session-next" class="icon-button" aria-label="下一個工作階段" title="下一個工作階段" disabled><i data-icon="right"></i></button>
+            </div>
             <button type="button" id="chat-new" class="icon-button" aria-label="開啟新的交辦" title="開啟新的交辦"><i data-icon="compose"></i></button>
             <button type="button" id="chat-return" class="icon-button" aria-label="返回辦公室" title="返回辦公室" hidden><i data-icon="back"></i></button>
           </div>

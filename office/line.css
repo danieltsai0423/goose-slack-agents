@@ -1,0 +1,114 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#edf2ed, #10191f);
+  --panel: light-dark(#f8fbf6, #19242a);
+  --raised: light-dark(#edf3e9, #222f36);
+  --line: light-dark(#bfcec4, #394950);
+  --ink: light-dark(#1c2b24, #edf3ee);
+  --muted: light-dark(#4b6057, #a9bdc2);
+  --accent: light-dark(#365b29, #c9ec9b);
+  --action: light-dark(#d6eabb, #c9ec9b);
+  --action-ink: #25391a;
+  --error: light-dark(#8e2e2c, #ffb1a9);
+  font: 16px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+button, select, textarea { font: inherit; color: inherit; }
+button, select {
+  min-width: 44px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); white-space: nowrap;
+}
+button, select, a { touch-action: manipulation; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button:hover:enabled, select:hover:enabled, button[aria-current] { background: var(--raised); }
+button[aria-current], button[aria-pressed="true"] { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+h1, p { margin: 0; }
+h1 { font-size: 1.09rem; line-height: 1.35; overflow-wrap: anywhere; }
+.primary, .primary:hover:enabled { background: var(--action); color: var(--action-ink); border-color: transparent; font-weight: 700; }
+.mobile-office {
+  display: flex; flex-direction: column; width: min(100%, 52rem); height: var(--usable-height, 100dvh);
+  margin-inline: auto; background: var(--panel); overflow: hidden;
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.masthead, .wordmark, .account-actions, .workbar, .desk-header, .session-controls, .list-title, .composer-actions {
+  display: flex; align-items: center; gap: 8px;
+}
+.masthead { justify-content: space-between; min-height: 57px; padding: 6px 12px; background: var(--raised); border-bottom: 1px solid var(--line); }
+.wordmark { font-weight: 730; letter-spacing: .01em; white-space: nowrap; }
+.goose-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--action); }
+.account-actions { gap: 4px; }
+.account-actions button { padding-inline: 7px; font-size: .82rem; }
+.workbar { padding: 7px 12px; border-bottom: 1px solid var(--line); }
+#new-task { margin-inline-start: auto; }
+.list-title, .desk-header { justify-content: space-between; padding: 10px 12px; gap: 8px; }
+.list-title p, .access, .meta, .turn-status { color: var(--muted); font-size: .82rem; }
+.work-view, .sign-in { flex: 1; min-height: 0; }
+.sign-in { display: grid; gap: 12px; align-content: start; justify-items: start; padding: 25px 16px; overflow: auto; }
+.sign-in p { color: var(--muted); }
+.list, .floor { overflow: auto; }
+.notice { color: var(--error); padding: 6px 12px; background: var(--raised); font-size: .9rem; }
+#sessions { display: grid; gap: 7px; padding: 0 12px 12px; }
+.session-row {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 9px;
+  text-align: start; white-space: normal; padding: 9px 11px;
+}
+.session-row .task-title, .desk h1 { min-width: 0; overflow-wrap: anywhere; }
+.task-status { color: var(--accent); font-size: .83rem; }
+.task-status.failed { color: var(--error); }
+.desk { display: flex; flex-direction: column; }
+.desk-header { padding-block: 6px; border-bottom: 1px solid var(--line); }
+.session-controls { flex: none; gap: 4px; font-variant-numeric: tabular-nums; }
+.session-controls button { padding: 0; font-size: 1.5rem; }
+#session-index { text-align: center; min-width: 3ch; white-space: nowrap; font-size: .78rem; color: var(--muted); }
+#conversation {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  display: grid; align-content: start; gap: 10px; padding: 12px;
+}
+.message { padding: 9px 11px; min-width: 0; border: 1px solid var(--line); background: var(--raised); border-radius: 9px; overflow-wrap: anywhere; }
+.message.user { background: var(--panel); }
+.message header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.message header strong { color: var(--accent); font-size: .87rem; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown pre { overflow: auto; padding: 6px; background: var(--page); }
+.markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.markdown td, .markdown th { padding: 4px 6px; border: 1px solid var(--line); }
+.markdown img { display: block; max-width: 100%; }
+.turn-log { padding: 5px 8px; border-inline-start: 2px solid var(--line); overflow-wrap: anywhere; }
+.turn-log summary { min-height: 44px; padding: 8px 0; cursor: pointer; }
+.turn-log p + p { margin-top: 4px; }
+.attachment-link { display: block; min-height: 44px; padding-block: 10px; }
+.composer { padding: 8px 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; background: var(--raised); }
+.composer label { font-size: .85rem; color: var(--muted); }
+.composer textarea {
+  min-height: 52px; max-height: 130px; width: 100%; min-width: 0; resize: vertical;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px;
+}
+.composer-actions { gap: 7px; flex-wrap: wrap; }
+.composer-actions .primary { margin-inline-start: auto; }
+.composer .notice { padding: 2px 0; overflow-wrap: anywhere; }
+.floor-map { position: relative; width: 100%; background: var(--page); }
+.floor canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; touch-action: none; image-rendering: pixelated; }
+.floor #floor-note { padding: 10px 12px; color: var(--muted); }
+.floor .map-controls { position: absolute; inset: auto 8px 8px auto; display: grid; gap: 4px; }
+.floor .map-controls button { padding: 0; }
+@media (max-width: 355px) {
+  .masthead, .workbar, .desk-header, .composer { padding-inline: 8px; }
+  .workbar { gap: 5px; }
+  .workbar button { padding-inline: 7px; font-size: .92rem; }
+  .wordmark { font-size: .96rem; }
+  #session-index { font-size: .74rem; }
+}
+@media (max-height: 440px) {
+  .masthead { min-height: 0; }
+  .masthead .wordmark, .desk-header h1 { font-size: .86rem; }
+}

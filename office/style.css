@@ -667,7 +667,12 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;color:inherit;bo
 .composer-actions .attach-button:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
 .composer-actions .attach-button:disabled { color: var(--soft); background: transparent; opacity: .55; }
 .composer-tools { display: flex; flex-wrap: wrap; gap: 2px; }
-.chat-head-actions { display: flex; gap: 6px; align-items: center; }
+.chat-head { flex-wrap: wrap; }
+.chat-head-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
+.session-switcher { display: inline-flex; align-items: center; }
+.session-switcher .icon-button { width: 44px; height: 44px; }
+.session-switcher .icon-button:disabled { opacity: .5; cursor: default; }
+.session-count { min-width: 3ch; margin-inline: 6px; color: var(--soft); text-align: center; font: .8rem var(--mono); }
 .composer-tools .attach-button { padding-inline: 6px; gap: 4px; }
 .composer-tools .attach-button i { font-size: .9em; }
 .composer-references { display: flex; flex-wrap: wrap; gap: 4px; padding: 7px 10px 0; }

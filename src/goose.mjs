@@ -190,17 +190,24 @@ export function systemPrompt(id, required, canDelegate, execute = false) {
   ].join(' ');
 }
 
-async function withHostTurnLock(id, signal, timeoutMs, invoke) {
-  // Slack and Office run in separate processes with the same working directory.
+async function withHostTurnLock(id, signal, timeoutMs, officeTurn, invoke) {
+  // Office serializes overlapping folders itself. Slack takes an exclusive lock
+  // so its host turns still wait for Office work in the shared state directory.
   const db = new DatabaseSync(join(dirname(agentPaths(id).home), 'host-turn.sqlite'), { timeout: 0 });
   const deadline = Date.now() + timeoutMs;
   try {
     for (;;) {
       if (signal?.aborted) throw new Error('cancelled');
       try {
-        db.exec('BEGIN EXCLUSIVE');
+        if (officeTurn) {
+          db.exec('BEGIN');
+          db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get();
+        } else {
+          db.exec('BEGIN EXCLUSIVE');
+        }
         break;
       } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK');
         if (![5, 6].includes(error.errcode & 255)) throw error;
         if (Date.now() >= deadline) throw new Error('timeout');
         await wait(200, undefined, { signal });
@@ -289,6 +296,7 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
   const options = prepareAgent(id, execute, effortOverride, workDir);
   // Full-access Office turns skip the shared host lock so both managers can run at once.
   const locked = execute && !fullAccess;
+  const runTurn = invoke => locked ? withHostTurnLock(id, signal, timeoutMs, Boolean(officeInstructions), invoke) : invoke();
   Object.assign(options.env, { GOOSE_PROVIDER: provider, GOOSE_MODEL: model });
   const prompt = officeInstructions ?? systemPrompt(id, required, canDelegate, execute);
   const payload = JSON.stringify({ request, messages, attachments: attachmentText, officeContext });
@@ -297,7 +305,7 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
       model, effort: effortOverride, execute, fullAccess, artifactDir, images, input: `${prompt}\n\n${payload}`, onProgress,
       invoke: (command, args, input, feed) => invokeAgentCommand(command, args, input, options, signal, timeoutMs, feed, 'codex')
     });
-    const answer = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+    const answer = await runTurn(invoke);
     return decodeGooseAnswer(answer, id, required, maySuggest);
   }
   // Goose's ACP provider forwards user messages without the CLI system prompt.
@@ -308,7 +316,7 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
       options, prompt, payload, images, signal, timeoutMs, onProgress,
       extensions: execute ? extensions.split(',') : []
     });
-    const answer = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+    const answer = await runTurn(invoke);
     return decodeGooseAnswer(answer, id, required, maySuggest);
   }
   const stream = onProgress ? createGooseStream(onProgress) : null;
@@ -318,6 +326,6 @@ export async function runAgent({ id, request, messages, required, canDelegate, e
     '--output-format', stream ? 'stream-json' : 'json', '--system', prompt,
     '--instructions', '-'
   ], input, options, signal, timeoutMs, stream?.feed);
-  const stdout = await (locked ? withHostTurnLock(id, signal, timeoutMs, invoke) : invoke());
+  const stdout = await runTurn(invoke);
   return stream ? decodeGooseAnswer(stream.finish(), id, required, maySuggest) : readGooseReply(stdout, id, required, maySuggest);
 }

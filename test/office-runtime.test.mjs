@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -112,6 +112,71 @@ test('same manager serializes queued follow-ups, and the first turn never sees a
   assert.equal(calls[1].messages.length, 0);
   assert.ok(calls[2].messages.some((m) => m.text === 'reply first'));
   assert.ok(calls[2].messages.some((m) => m.text === 'first'));
+});
+
+test('different sessions can use the same manager at the same time with isolated history', {timeout: 5000}, async (t) => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { runtime, calls } = office(t, async ({request}) => {
+    if (request === 'first session') {
+      started.resolve();
+      await release.promise;
+    }
+    return 'reply to ' + request;
+  });
+  try {
+    const first = runtime.submit({manager:'codex', text:'first session'});
+    await started.promise;
+    const next = runtime.submit({manager:'codex', text:'second session'});
+    const follow = runtime.submit({manager:'claude', text:'follow-up', threadId:first.threadId});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(runtime.getTask(first.id).status, 'planning');
+    assert.equal(runtime.getTask(next.id).status, 'done');
+    assert.equal(runtime.getTask(follow.id).status, 'queued');
+    assert.deepEqual(calls.find(call => call.taskId === next.id).messages, []);
+    release.resolve();
+    await runtime.idle();
+    const history = calls.find(call => call.taskId === follow.id).messages.map(message => message.text);
+    assert.deepEqual(history, ['first session', 'reply to first session']);
+  } finally {
+    release.resolve();
+  }
+});
+
+test('workspace sessions overlap in time only for separate project folders', {timeout: 5000}, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'goose-office-projects-'));
+  const firstProject = join(folder, 'first');
+  const nestedProject = join(firstProject, 'nested');
+  const secondProject = join(folder, 'second');
+  mkdirSync(nestedProject, {recursive:true});
+  mkdirSync(secondProject);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { runtime, calls } = office(t, async ({stage, request}) => {
+    if (stage === 'plan') return '{"route":"self"}';
+    if (request === 'first workspace') {
+      started.resolve();
+      await release.promise;
+    }
+    return 'completed ' + request;
+  });
+  const submit = (text, workDir) => runtime.submit({manager:'codex', access:'workspace', text, workDir});
+  try {
+    const first = submit('first workspace', firstProject);
+    await started.promise;
+    const nested = submit('nested workspace', nestedProject);
+    const second = submit('second workspace', secondProject);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(runtime.getTask(first.id).status, 'working');
+    assert.equal(runtime.getTask(second.id).status, 'done');
+    assert.equal(runtime.getTask(nested.id).status, 'queued');
+    release.resolve();
+    await runtime.idle();
+    assert.equal(runtime.getTask(nested.id).status, 'done');
+    assert.deepEqual(calls.filter(call => call.execute).map(call => call.workDir), [firstProject, secondProject, nestedProject]);
+  } finally {
+    release.resolve();
+  }
 });
 
 test('both host requests run in series and the second can see work already completed', async (t) => {

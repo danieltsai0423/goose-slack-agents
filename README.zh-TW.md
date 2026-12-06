@@ -25,6 +25,7 @@ Goose Office 是一個本機網頁應用，透過 [Goose](https://github.com/aai
 - [功能](#功能)
 - [快速開始](#快速開始)
 - [使用辦公室](#使用辦公室)
+- [LINE 私人手機版](#line-私人手機版)
 - [辦公室經營](#辦公室經營)
 - [設定](#設定)
 - [Slack 橋接器](#slack-橋接器)
@@ -91,6 +92,8 @@ npm run smoke -- claude
 2. **選擇資料夾與權限**：在左下角設定。「僅對話」不使用工具，「工作區」只在專案資料夾內動作，「完整存取權」可存取網路與電腦上的任何檔案。
 3. **送出**：主管會決定親自回覆或分派。執行中的工作紀錄會顯示每一回合、工具使用與耗時，之後可在同一串繼續追問。
 
+4. **切換工作階段**。點右上角的新建按鈕開啟另一個對話，再用左右箭頭切換。即使是同一位主管，也可以同時處理不同對話。同一對話的追問按順序執行。「工作區」模式下，專案資料夾重疊的任務會依序執行。
+
 交辦台的其他工具：
 
 - **附件**：支援 PNG、JPEG、WebP、PDF、TXT、Markdown、CSV 和 JSON。一次最多 5 個檔案，單張圖片 7 MB、其他檔案 10 MB，合計 20 MB，也可直接貼上截圖。
@@ -103,6 +106,16 @@ npm run smoke -- claude
 
 > [!IMPORTANT]
 > Claude 與 Goose 路徑沒有沙箱，「工作區」只靠指示限制範圍；原生 Codex CLI 則使用 `workspace-write` 與 `danger-full-access` 沙箱。請只對信任的任務使用「完整存取權」。
+
+## LINE 私人手機版
+
+LINE 手機版與桌機共用對話和排程。可以新建與切換對話、以「僅對話」模式交辦和追問、查看進度及下載既有產出，也可開啟唯讀的像素辦公室。任務由 Windows 主機執行，關閉 LINE 後，已送出的任務會繼續跑。
+
+1. 到 [LINE Developers Console](https://developers.line.biz/console/) 使用 LINE MINI App 的 **Developing** 環境，或建立狀態為 **Developing** 的 LINE Login Channel，再加一個 **Full** LIFF App。啟用 `openid`，將 HTTPS 網域的根目錄設為 Endpoint URL。 [MINI App Console 指南](https://developers.line.biz/en/docs/line-mini-app/discover/console-guide/) · [LIFF 註冊指南](https://developers.line.biz/en/docs/liff/registering-liff-apps/)
+2. 在專案 `.env` 內填寫 `OFFICE_LINE_ORIGIN`（HTTPS 網域）、這個環境的 `OFFICE_LINE_LIFF_ID` 和 `OFFICE_LINE_CHANNEL_ID`，以及 Console 的 **Your user ID** 到 `OFFICE_LINE_OWNER_ID`。請使用同一 Provider 簽發、以 `U` 開頭的 User ID。`OFFICE_LINE_PORT` 預設為 `4179`。 [LINE User ID 說明](https://developers.line.biz/en/docs/messaging-api/getting-user-ids/)
+3. 重啟 `npm run office`。把 HTTPS 反向代理或 Tunnel 指向 `http://127.0.0.1:4179`，並保留對外的 Host 標頭。桌面版連接埠 `4178` 留在本機。用已授權帳號在 LINE 開啟 Console 提供的 **Developing URL**。 [LINE HTTPS 開發指南](https://developers.line.biz/en/tips/2026/10/15/configure-the-liff-development-environment/)
+
+手機入口先向 LINE 驗證 token，再簽發 Goose Office 登入 session。任務資料和檔案下載僅提供給設定的擁有者。工作區操作、Slack 資料和桌面設定由本機桌面版提供。
 
 ## 辦公室經營
 

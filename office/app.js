@@ -22,6 +22,7 @@ const icons = {
   chat: '<path d="M4 4h16v12H9l-5 4z M8 8h8 M8 12h5"/>',
   compose: '<path d="M13 4H5v15h15v-8 M11 13l1-4 7-7 3 3-7 7z"/>',
   back: '<path d="M19 12H5m7-7-7 7 7 7"/>',
+  left: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>',
   chev: '<path d="m7 10 5 5 5-5"/>', send: '<path d="m3 11 17-8-5 18-4-7z M11 14l9-11"/>',
   people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M18 14a5 5 0 0 1 3 5"/>',
   pointer: '<path d="m4 3 5 16 3-6 6-3z"/>',
@@ -72,8 +73,8 @@ const identities = [
   {id:'codex-test',manager:'codex',name:'Nova',role:'測試員',kind:'worker'}
 ];
 const state = {tasks:[],messages:[],employees:[],activities:[],drafts:[],slackThreads:[],backend:{ready:false},modelCatalog:null,onboarding:null};
-let transport = 'loading', received = false, view = 'floor', source = 'office', choice = 'both', targetTouched = false;
-let selected = '', threadId = '', slackId = '', sending = false, scene, previousChat = '', previousTeams = '', previousList = '', previousScene = '';
+let transport = 'loading', received = false, view = 'floor', source = 'office', choice = 'both';
+let selected = '', slackId = '', scene, previousChat = '', previousTeams = '', previousList = '', previousScene = '';
 let lastSequence = 0, issuedSequence = 0;
 let stateTag = '';
 const chatBox = $('chat-body'), field = $('message'), newChatMarkup = chatBox.innerHTML;
@@ -129,7 +130,17 @@ themeToggle.addEventListener('click', () => {
   setTheme(theme);
   putStore('theme', theme);
 });
-const draftKey = () => 'draft:' + (threadId || 'new');
+const savedDesk = getStore('desk-sessions');
+const sessions = Array.isArray(savedDesk?.ids) ? [...new Set(savedDesk.ids.filter(id => typeof id === 'string' && id))] : [];
+if (!sessions.length) sessions.push('new');
+let sessionId = sessions.includes(savedDesk?.current) ? savedDesk.current : sessions[0];
+const isNewSession = id => id === 'new' || id.startsWith('new:');
+let threadId = isNewSession(sessionId) ? '' : sessionId;
+const saveSessions = () => putStore('desk-sessions', {ids:sessions,current:sessionId});
+const submittingSessions = new Set();
+const isSending = () => !slackId && submittingSessions.has(sessionId);
+const sessionNotes = new Map();
+const draftKey = () => 'draft:' + sessionId;
 const attachmentDrafts = new Map();
 const draftAttachments = () => attachmentDrafts.get(draftKey()) || [];
 const attachmentInput = $('attachment-input');
@@ -143,7 +154,7 @@ function clearDraftAttachments(key) {
 }
 
 function addAttachments(files, pasted = false) {
-  if (sending || slackId || !attachmentType) return;
+  if (isSending() || slackId || !attachmentType) return;
   const draft=draftAttachments().slice();
   let total=draft.reduce((sum,entry)=>sum+entry.file.size,0);
   const rejected=new Set();
@@ -168,6 +179,7 @@ function addAttachments(files, pasted = false) {
 }
 
 function renderDraftAttachments() {
+  const sending=isSending();
   const entries=draftAttachments();
   const key=JSON.stringify([sending,entries.map(entry=>entry.id)]);
   if (key===previousAttachmentList) return;
@@ -216,15 +228,22 @@ function encodeAttachment(entry) {
 }
 
 function saveDraft() {
-  if(!slackId) {
+  if(!slackId&&!isSending()) {
     const options=workspaceTools.draft();
-    putStore(draftKey(),field.value||options.workflow.length||options.references.length ? {text:field.value,choice} : null);
+    if(field.value||options.workflow.length||options.references.length||getStore(draftKey())) {
+      putStore(draftKey(),{text:field.value,choice});
+    }
   }
+}
+function restoreChoice(stored) {
+  const managers=new Set(state.tasks.filter(task=>task.threadId===threadId).map(task=>task.manager));
+  choice=['claude','codex','both'].includes(stored?.choice) ? stored.choice
+    : managers.size===1 ? [...managers][0] : defaultTarget();
 }
 function restoreDraft() {
   const stored = getStore(draftKey());
   field.value = typeof stored?.text === 'string' ? stored.text : '';
-  if (['claude','codex','both'].includes(stored?.choice)) choice = stored.choice;
+  restoreChoice(stored);
 }
 function teamOf(id) {return id === 'codex' || id?.startsWith('codex-') ? 'codex' : 'claude';}
 function avatar(id) {
@@ -539,11 +558,22 @@ function renderModelSettings() {
   for(const row of container.querySelectorAll('[data-model-manager]')) {
     const model=row.querySelector('select');
     const effort=row.querySelector('.effort-slider');
-    model.disabled=sending;
-    effort.disabled=sending||effort.max==='0';
+    model.disabled=isSending();
+    effort.disabled=isSending()||effort.max==='0';
+  }
+}
+function renderSessionSwitcher() {
+  const total=sessions.length, position=sessions.indexOf(sessionId)+1;
+  $('session-switcher').hidden=!!slackId;
+  $('session-prev').disabled=$('session-next').disabled=total<2;
+  const count=position+'/'+total;
+  if($('session-count').textContent!==count){
+    $('session-count').textContent=count;
+    $('session-position').textContent='第 '+position+' 個工作階段，共 '+total+' 個';
   }
 }
 function renderControls(){
+  const sending=isSending();
   const tools=workspaceTools.draft();
   const hasPlan=tools.workflow.length>0;
   const invalidPlan=hasPlan&&(choice==='both'||!field.value.trim());
@@ -560,7 +590,7 @@ function renderControls(){
   const targetStatus=$('target-status');
   if(targetStatus.textContent!==readinessNote)targetStatus.textContent=readinessNote;
   targetStatus.hidden=!readinessNote;
-  $('chat-new').disabled=sending;$('history-new').disabled=sending;
+  renderSessionSwitcher();
   $('chat-board').hidden=!threadId||!state.tasks.some(task=>task.threadId===threadId&&task.hasWorkflow);
   $('chat-heading').textContent=slackId?'Slack 對話紀錄':threadId?'任務對話':'任務交辦台';
   document.querySelector('.recipients').hidden=!!slackId;
@@ -573,7 +603,7 @@ function renderControls(){
   $('attach').disabled=sending||!attachmentType;
   if (!attachmentType) $('attach').title='請重新啟動 Goose Office 以啟用附件。';
   $('send').disabled=(!field.value.trim()&&!draftAttachments().length&&!tools.references.length)||
-    invalidPlan||sending||transport!=='ok'||!targetReady(choice);
+    invalidPlan||sending||transport!=='ok'||!targetReady(choice)||(!!threadId&&!state.tasks.some(task=>task.threadId===threadId));
   const sendHint=sending?'正在送出':transport!=='ok'?'等待本機服務連線':readinessNote||'送出任務';
   $('send').title=sendHint;field.readOnly=sending;
   $('send').querySelector('span').textContent=sending?'送出中':'送出';
@@ -806,26 +836,43 @@ function showView(next) {
   }
   renderList();
 }
-function note(text){$('form-note').textContent=text;$('form-note').hidden=!text;}
+function renderNote(){
+  const text=slackId?'':sessionNotes.get(sessionId)||'';
+  $('form-note').textContent=text;$('form-note').hidden=!text;
+}
+function note(text,id=sessionId){
+  if(text)sessionNotes.set(id,text);else sessionNotes.delete(id);
+  if(id===sessionId)renderNote();
+}
 function goChatMobile(){if(matchMedia('(max-width:840px)').matches)$('dispatch').scrollIntoView({block:'start',behavior:'instant'});}
+function activateSession(id,target){
+  saveDraft();
+  if(!sessions.includes(id))sessions.push(id);
+  sessionId=id;slackId='';threadId=isNewSession(id)?'':id;
+  restoreDraft();
+  if(target){choice=target;putStore(draftKey(),{text:field.value,choice});}
+  saveSessions();
+  renderNote();renderControls();renderChat(true);renderList();
+}
+function moveSession(step){
+  const index=(sessions.indexOf(sessionId)+step+sessions.length)%sessions.length;
+  activateSession(sessions[index]);
+}
 function openThread(id,isSlack=false){
-  if(sending)return;
-  saveDraft();slackId=isSlack?id:'';threadId=isSlack?'':id;note('');
-  const group=groupedThreads().find(t=>t.id===id);
-  choice=group?.managers.length===1?group.managers[0]:defaultTarget();
-  if(!isSlack)restoreDraft();
-  renderControls();renderChat(true);renderList();goChatMobile();
+  if(isSlack){
+    saveDraft();slackId=id;threadId='';
+    renderNote();renderControls();renderChat(true);renderList();
+  }else activateSession(id);
+  goChatMobile();
 }
 function openNew(target){
-  if(sending)return;
-  saveDraft();slackId='';threadId='';choice=defaultTarget();restoreDraft();if(target)choice=target;
-  note('');renderControls();renderChat(true);renderList();
+  activateSession('new:'+crypto.randomUUID(),target);
 }
 function selectEmployee(id) {
-  if(sending)return;
   const person=workers().find(p=>p.id===id);if(!person)return;
   selected=id; const activeTask=state.tasks.find(t=>t.id===person.taskId);
   if(activeTask)openThread(activeTask.threadId);
+  else if(!threadId&&!slackId&&!isSending())activateSession(sessionId,person.manager||id);
   else openNew(person.manager||id);
   renderTeams();
 }
@@ -906,7 +953,7 @@ async function refresh({checkLogin=false}={}) {
     if(seq<lastSequence)return transport==='ok';lastSequence=seq;
     stateTag=res.headers.get('ETag')||'';
     Object.assign(state,{...next,activities:next.activities||[],drafts:next.drafts||[],slackThreads:next.slackThreads||[],backend:next.backend||{ready:false},modelCatalog:next.modelCatalog||null,onboarding:next.onboarding||null});
-    if(!received&&!targetTouched&&!getStore(draftKey())&&!targetReady(choice))choice=defaultTarget();
+    if(!received&&!slackId)restoreChoice(getStore(draftKey()));
     transport='ok';received=true;
   }catch{if(checkLogin||seq<lastSequence)return false;lastSequence=seq;transport='error';}
   renderState();
@@ -970,8 +1017,12 @@ for(const b of document.querySelectorAll('[data-source]'))b.onclick=()=>{source=
 $('threads').onclick=e=>{const b=e.target.closest('[data-thread]');if(b)openThread(b.dataset.thread,source==='slack');};
 $('teams').onclick=e=>{const b=e.target.closest('[data-employee]');if(b)selectEmployee(b.dataset.employee);};
 $('search').oninput=$('hist-filter').onchange=renderList;
-for(const b of document.querySelectorAll('[data-target]'))b.onclick=()=>{targetTouched=true;choice=b.dataset.target;saveDraft();note('');renderControls();};
+for(const b of document.querySelectorAll('[data-target]'))b.onclick=()=>{
+  choice=b.dataset.target;putStore(draftKey(),{text:field.value,choice});note('');renderControls();
+};
 $('chat-new').onclick=$('history-new').onclick=()=>{openNew();goChatMobile();field.focus({preventScroll:true});};
+$('session-prev').onclick=()=>moveSession(-1);
+$('session-next').onclick=()=>moveSession(1);
 $('chat-return').onclick=()=>{
   showView('floor');
   goChatMobile();
@@ -1010,20 +1061,21 @@ $('composer').onsubmit=async e=>{
   const existing=state.tasks.find(t=>t.threadId===threadId);
   if(threadId&&!existing){note('這個任務串已無法取得，請新增交辦。');return;}
   const endpoint=existing?'/api/tasks/'+encodeURIComponent(existing.id)+'/messages':'/api/tasks';
+  const submittedSession=sessionId;
   const key=draftKey(),pendingKey='pending:'+key,stored=getStore(pendingKey);
   const parts=[endpoint,managers,text];
-  const access=accessMode.value();parts.push(access);
+  const access=accessMode.value(),workDir=folderPicker.value();parts.push(access);
   if(Object.keys(modelSettings).length)parts.push(modelSettings);
   if(entries.length)parts.push(entries.map(entry=>entry.id));
   if(quotes.length||workflow.length)parts.push({ quotes,workflow });
   const fingerprint=JSON.stringify(parts);
   const clientId=stored?.fingerprint===fingerprint?stored.clientId:crypto.randomUUID();
   putStore(pendingKey,{fingerprint,clientId});
-  sending=true;renderControls();note('');
+  submittingSessions.add(submittedSession);renderControls();note('');
   try{
     const attachments=entries.length ? await Promise.all(entries.map(encodeAttachment)) : undefined;
     const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({managers,text,clientId,modelSettings,attachments,workDir:folderPicker.value(),access,
+      body:JSON.stringify({managers,text,clientId,modelSettings,attachments,workDir,access,
         references:quotes.length?quotes:undefined,workflow:workflow.length?workflow:undefined
       }),signal:AbortSignal.timeout(entries.length?90000:12000)});
     const answer=await res.json().catch(()=>null);
@@ -1031,18 +1083,33 @@ $('composer').onsubmit=async e=>{
     if(!answer?.threadId)throw Error('服務未回傳任務編號');
     clearDraftAttachments(key);
     workspaceTools.clearDraft(key);
-    putStore(key,null);putStore(pendingKey,null);threadId=answer.threadId;
-    field.value='';await refresh();renderChat(true);
+    putStore(key,null);putStore(pendingKey,null);
+    const current=sessionId===submittedSession;
+    if(submittedSession!==answer.threadId){
+      const index=sessions.indexOf(submittedSession);
+      if(sessions.includes(answer.threadId))sessions.splice(index,1);
+      else sessions[index]=answer.threadId;
+      const submittedKey='draft:'+answer.threadId;
+      if(!getStore(submittedKey))putStore(submittedKey,{text:'',choice:managers.length===2?'both':managers[0]});
+      if(current)sessionId=answer.threadId;
+      saveSessions();
+    }
+    if(current&&!slackId){
+      threadId=answer.threadId;
+      field.value=getStore(draftKey())?.text||'';
+      renderControls();renderChat(true);renderList();
+    }
+    await refresh();
     toast(existing?'已送出追問。':'已交辦給'+managers.map(titleFor).join('、')+'。',{tone:'info'});
-  }catch(error){note('送出未確認，草稿已保留。'+error.message);}
-  finally{sending=false;renderControls();}
+  }catch(error){note('送出未確認，草稿已保留。'+error.message,submittedSession);}
+  finally{submittingSessions.delete(submittedSession);renderControls();}
 };
 const accessMode=mountAccessMode({root:$('access-mode'),iconMarkup});
 const folderPicker=mountFolderPicker({root:$('folder-picker'),iconMarkup,onError:message=>note(message)});
 const workspaceTools=mountWorkspaceTools({
   el, people:identities, getDraftKey:draftKey, getStore, putStore, getChoice:()=>choice,
-  setChoice(target) { choice=target; targetTouched=true; putStore(draftKey(),{text:field.value,choice}); },
-  canEdit:()=>!sending, onDraftChange() {saveDraft();renderControls();},
+  setChoice(target) { choice=target; putStore(draftKey(),{text:field.value,choice}); },
+  canEdit:()=>!isSending(), onDraftChange() {saveDraft();renderControls();},
   openThread, openTask(id) {const task=state.tasks.find(item=>item.id===id); if(task)openThread(task.threadId);},
   openNew, when
 });

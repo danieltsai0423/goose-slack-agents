@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>Goose Office</title>
+  <link rel="stylesheet" href="/line.css">
+  <script defer src="https://static.line-scdn.net/liff/edge/versions/2.32.0/sdk.js" integrity="sha384-wgOpgXplapxd5Zyqw6Ct1szjtBMcmRJxoemPCuBN3KQo6jVacPu/6jyF5vTcjScF" crossorigin="anonymous"></script>
+  <script defer src="/markdown-it.js"></script>
+  <script type="module" src="/line.js"></script>
+</head>
+<body>
+  <main class="mobile-office">
+    <header class="masthead">
+      <div class="wordmark"><span class="goose-mark" aria-hidden="true">🪿</span>Goose Office</div>
+      <div class="account-actions">
+        <button id="language" type="button" aria-label="切換語言">中 / EN</button>
+        <button id="logout" type="button" hidden>登出</button>
+      </div>
+    </header>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">手機交辦台</h1>
+      <p id="login-status" role="status">正在連線至 LINE…</p>
+      <button class="primary" id="login" type="button" hidden>使用 LINE 登入</button>
+    </section>
+    <nav id="workbar" class="workbar" aria-label="手機版導覽" hidden>
+      <button id="tasks-nav" type="button">任務</button>
+      <button id="office-nav" type="button">辦公區</button>
+      <button id="new-task" class="primary" type="button"><span aria-hidden="true">＋</span> 新增交辦</button>
+    </nav>
+    <p id="connection-note" class="notice" role="status" hidden></p>
+    <section id="task-list" class="work-view list" aria-labelledby="task-list-title" hidden>
+      <header class="list-title"><h1 id="task-list-title">所有交辦</h1><p id="task-count" role="status"></p></header>
+      <div id="sessions"></div>
+    </section>
+    <section id="desk" class="work-view desk" aria-labelledby="desk-heading" hidden>
+      <header class="desk-header">
+        <h1 id="desk-heading" data-i18n-skip></h1>
+        <div class="session-controls" role="group" aria-label="工作階段切換">
+          <button type="button" id="previous" aria-label="上一個工作階段">‹</button>
+          <span id="session-index" role="status"></span>
+          <button type="button" id="next" aria-label="下一個工作階段">›</button>
+        </div>
+      </header>
+      <div id="conversation" role="log" aria-label="任務對話" aria-live="polite"></div>
+      <form id="message-form" class="composer">
+        <label for="task-message" id="message-label">任務與訊息</label>
+        <textarea id="task-message" rows="2" maxlength="8000" placeholder="描述要交辦的工作…"></textarea>
+        <p id="composer-note" class="notice" role="status" hidden></p>
+        <div class="composer-actions">
+          <select id="manager" aria-label="選擇收件主管">
+            <option value="claude">Claude</option><option value="codex">Codex</option><option value="both">雙主管</option>
+          </select>
+          <span class="access">僅對話</span>
+          <button class="primary" id="send-task" type="submit">送出</button>
+        </div>
+      </form>
+    </section>
+    <section id="office-view" class="work-view floor" aria-labelledby="office-heading" hidden>
+      <header class="list-title"><h1 id="office-heading">辦公區</h1><button id="office-life" type="button" aria-pressed="false">辦公室日常</button></header>
+      <div class="floor-map"><canvas id="line-canvas" width="720" height="540" tabindex="0" aria-label="辦公室地圖"></canvas></div>
+      <p id="floor-note" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>
