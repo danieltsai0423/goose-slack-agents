@@ -36,7 +36,7 @@ export const dictionary = {
   '心情': 'Mood', '精力': 'Energy',
 
   /* Task history */
-  '所有交辦': 'All tasks', '新增交辦': 'New task', '網頁交辦': 'Web tasks', 'Slack 紀錄': 'Slack log', '分工看板': 'Workflow board',
+  '所有交辦': 'All tasks', '任務': 'Tasks', '新增交辦': 'New task', '網頁交辦': 'Web tasks', 'Slack 紀錄': 'Slack log', '分工看板': 'Workflow board',
   '記憶與技能': 'Memory & skills', '所有狀態': 'All statuses', '搜尋任務內容': 'Search tasks', '篩選任務狀態': 'Filter by status',
   '任務工作區': 'Task workspace', '正在讀取紀錄…': 'Loading history…', '沒有符合條件的任務': 'No matching tasks',
   '尚無同步的 Slack 對話': 'No synced Slack conversations yet', '尚無網頁交辦紀錄': 'No web tasks yet', 'Slack 對話': 'Slack conversation', '唯讀': 'Read-only',

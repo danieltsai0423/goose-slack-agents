@@ -111,6 +111,8 @@ npm run smoke -- claude
 
 LINE 手機版與桌機共用對話和排程。可以新建與切換對話、以「僅對話」模式交辦和追問、查看進度及下載既有產出，也可開啟唯讀的像素辦公室。任務由 Windows 主機執行，關閉 LINE 後，已送出的任務會繼續跑。
 
+![手機寬度的 LINE 手機版：任務列表、一則已完成的僅對話交辦與追問欄，以及唯讀的辦公區地圖](docs/images/line-mobile-zh.png)
+
 1. 到 [LINE Developers Console](https://developers.line.biz/console/) 使用 LINE MINI App 的 **Developing** 環境，或建立狀態為 **Developing** 的 LINE Login Channel，再加一個 **Full** LIFF App。啟用 `openid`，將 HTTPS 網域的根目錄設為 Endpoint URL。 [MINI App Console 指南](https://developers.line.biz/en/docs/line-mini-app/discover/console-guide/) · [LIFF 註冊指南](https://developers.line.biz/en/docs/liff/registering-liff-apps/)
 2. 在專案 `.env` 內填寫 `OFFICE_LINE_ORIGIN`（HTTPS 網域）、這個環境的 `OFFICE_LINE_LIFF_ID` 和 `OFFICE_LINE_CHANNEL_ID`，以及 Console 的 **Your user ID** 到 `OFFICE_LINE_OWNER_ID`。請使用同一 Provider 簽發、以 `U` 開頭的 User ID。`OFFICE_LINE_PORT` 預設為 `4179`。 [LINE User ID 說明](https://developers.line.biz/en/docs/messaging-api/getting-user-ids/)
 3. 重啟 `npm run office`。把 HTTPS 反向代理或 Tunnel 指向 `http://127.0.0.1:4179`，並保留對外的 Host 標頭。桌面版連接埠 `4178` 留在本機。用已授權帳號在 LINE 開啟 Console 提供的 **Developing URL**。 [LINE HTTPS 開發指南](https://developers.line.biz/en/tips/2026/10/15/configure-the-liff-development-environment/)
